@@ -35,10 +35,10 @@ public final class PieceLocator {
     private static final int[] KEEP = {70, 14, 14};
 
     /** Stabilisiert den Vergleich einfarbiger Flächen. */
-    static final double contrastFloor = 60;
-    static final double colorPenalty = 0.6;
+    static final double contrastFloor = 30;
+    static final double colorPenalty = 0.2;
     static final double colorRange = 60;
-    static final double lightnessWeight = 0.5;
+    static final double lightnessWeight = 0.4;
     static double occupiedPenalty = 0.25;
 
     private static final int BASE_SIDE = 128;
@@ -300,7 +300,7 @@ public final class PieceLocator {
     private List<Match> toMatches(Piece piece, Template.Source source, List<Candidate> candidates,
             int limit) {
         List<Candidate> places = distinct(candidates, 8, reference.pieceSide * 0.5, 999);
-        double[] share = Confidence.shares(places);
+        double[] confidence = Confidence.estimate(places);
         List<Match> result = new ArrayList<>();
         for (int i = 0; i < places.size() && i < limit; i++) {
             Candidate c = places.get(i);
@@ -315,7 +315,7 @@ public final class PieceLocator {
             int row = cell(my, reference.height, reference.rows);
             double rotation = ((-c.angle) % 360 + 360) % 360;
             result.add(new Match(c.x / reference.width, c.y / reference.height, rotation, scale,
-                    c.score, share[i], column, row));
+                    c.score, confidence[i], column, row));
         }
         return result;
     }

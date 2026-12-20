@@ -16,7 +16,7 @@ public final class Match {
     /** Ähnlichkeit; nur innerhalb einer Suche vergleichbar. */
     public final double score;
 
-    /** Anteil (0 bis 1), mit dem dieser Vorschlag der richtige ist; grobe Schätzung. */
+    /** Geschätzte Wahrscheinlichkeit, dass dieser Vorschlag stimmt, 0 bis 1. */
     public final double confidence;
 
     /** Geschätzte Spalte und Reihe, ab 1 gezählt, von links oben. */

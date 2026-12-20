@@ -34,17 +34,19 @@ final class Benchmark {
             Reference reference = new Reference(box, pieces);
             reference.prepare();
             PieceLocator locator = new PieceLocator(reference);
-            Random random = new Random(3);
+            Random random = new Random(Long.getLong("seed", 3));
             int ok1 = 0, ok3 = 0, missing = 0;
             for (int n = 0; n < perImage; n++) {
                 int c = random.nextInt(grid[0]);
                 int r = random.nextInt(grid[1]);
                 double angle = random.nextDouble() * 360;
                 File cached = new File(System.getProperty("java.io.tmpdir"), "puzzle-"
-                        + Integer.toHexString(args[i].hashCode()) + "-" + pieces + "-" + n + ".png");
+                        + Integer.toHexString(args[i].hashCode()) + "-" + pieces + "-"
+                        + Long.getLong("seed", 3) + "-" + n + ".png");
                 if (!cached.exists()) {
                     Imgcodecs.imwrite(cached.getPath(),
-                            puzzle.photographPiece(c, r, angle, table(n % 4, wood), n));
+                            puzzle.photographPiece(c, r, angle, table(n % 4, wood),
+                                    n + 1000 * Long.getLong("seed", 3)));
                     System.gc();
                 }
                 Mat photo = Imgcodecs.imread(cached.getPath());
@@ -60,6 +62,10 @@ final class Benchmark {
                     int rank = rank(found, box, grid, c, r, angle);
                     if (rank == 0) ok1++;
                     if (rank >= 0) ok3++;
+                    if (Boolean.getBoolean("csv")) {
+                        System.out.printf(java.util.Locale.ROOT, "CSV,%d,%.4f,%.4f,%.4f%n", rank,
+                                found.get(0).score, found.get(1).score, found.get(2).score);
+                    }
                     verdict = "Rang " + rank + String.format(" score %.2f anteil %.2f",
                             found.get(0).score, found.get(0).confidence);
                 }

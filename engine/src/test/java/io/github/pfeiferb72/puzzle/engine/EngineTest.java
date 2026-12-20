@@ -10,6 +10,7 @@ import org.junit.Test;
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
 
+import java.util.Arrays;
 import java.util.List;
 
 public class EngineTest {
@@ -45,9 +46,11 @@ public class EngineTest {
             assertNotNull("Teil " + i + " nicht erkannt", piece);
             List<Match> found = locator.locate(piece, null, 3);
             int rank = rank(found, cells[i][0], cells[i][1], angle);
-            System.out.printf("Teil %d: Rang %d, Anteil %.2f%n", i, rank, found.get(0).confidence);
+            System.out.printf("Teil %d: Rang %d, Sicherheit %.2f%n", i, rank, found.get(0).confidence);
             if (rank == 0) {
                 first++;
+            } else {
+                assertTrue("falsch und trotzdem sicher", found.get(0).confidence < 0.9);
             }
             photo.release();
             piece.release();
@@ -88,7 +91,7 @@ public class EngineTest {
         SyntheticPuzzle other = new SyntheticPuzzle(TestPictures.village(1800, 1200, 77), 12, 8, 1);
         boolean[][] all = new boolean[8][12];
         for (boolean[] row : all) {
-            java.util.Arrays.fill(row, true);
+            Arrays.fill(row, true);
         }
         Mat photo = other.photographProgress(all, TestPictures.table(95, 95, 95), 1);
         assertNull(ProgressAnalyzer.analyze(photo, reference));

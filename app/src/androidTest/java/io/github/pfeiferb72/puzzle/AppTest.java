@@ -10,10 +10,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.SystemClock;
+import android.text.Layout;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 
 import androidx.lifecycle.ViewModelProvider;
 import androidx.test.core.app.ActivityScenario;
@@ -66,6 +70,7 @@ public class AppTest {
                 assertEquals(View.VISIBLE, a.findViewById(R.id.welcome).getVisibility());
                 assertEquals(View.GONE, a.findViewById(R.id.content).getVisibility());
             });
+            checkLayout(app);
             screenshot("1-start");
         }
     }
@@ -95,8 +100,9 @@ public class AppTest {
             long start = SystemClock.elapsedRealtime();
             app.onActivity(a -> model(a).findPiece(Uri.fromFile(piece)));
             PuzzleModel.State found = await(app, s -> !s.suggestions.isEmpty() && s.busy == 0, 120);
-            Log.i("Puzzle", "Suche: " + (SystemClock.elapsedRealtime() - start) + " ms");
+            Log.i("Puzzle", "Messwert: Suche " + (SystemClock.elapsedRealtime() - start) + " ms");
             assertRightPlace(found, puzzle);
+            checkLayout(app);
             screenshot("3-teil-gefunden");
 
             app.onActivity(a -> model(a).setProgress(Uri.fromFile(progress)));
@@ -105,6 +111,7 @@ public class AppTest {
             assertNotNull(aligned.suggestions.get(0).inProgress);
             assertTrue("gelegt: " + aligned.filledPercent,
                     aligned.filledPercent > 20 && aligned.filledPercent < 60);
+            checkLayout(app);
             screenshot("4-im-eigenen-puzzle");
 
             app.recreate();
@@ -128,6 +135,7 @@ public class AppTest {
                 SystemClock.sleep(100);
             }
             assertTrue(ready.get());
+            checkLayout(app);
             screenshot("6-zuschnitt");
             app.onActivity(a -> a.findViewById(R.id.done).performClick());
             assertEquals(Activity.RESULT_OK, app.getResult().getResultCode());
@@ -136,6 +144,47 @@ public class AppTest {
         assertEquals(1200, saved.getWidth(), 2);
         assertEquals(800, saved.getHeight(), 2);
         assertFalse(store.progress().exists());
+    }
+
+    /** Kein Text abgeschnitten, nichts außerhalb des Bildschirms, Bild groß genug. */
+    private static <A extends Activity> void checkLayout(ActivityScenario<A> app) {
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        SystemClock.sleep(600);
+        app.onActivity(a -> {
+            View root = a.findViewById(R.id.root);
+            checkTexts(root);
+            View puzzle = a.findViewById(R.id.puzzle);
+            if (puzzle != null && puzzle.isShown()) {
+                int share = 100 * puzzle.getHeight() / root.getHeight();
+                Log.i("Puzzle", "Messwert: Bild nimmt " + share + " % der Höhe ein, Bildschirm "
+                        + root.getWidth() + "x" + root.getHeight());
+                assertTrue("Bild nur " + share + " % hoch", share >= 35);
+            }
+        });
+    }
+
+    private static void checkTexts(View view) {
+        if (!view.isShown()) {
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                checkTexts(group.getChildAt(i));
+            }
+        } else if (view instanceof TextView && ((TextView) view).getText().length() > 0) {
+            TextView text = (TextView) view;
+            Rect visible = new Rect();
+            String name = "„" + text.getText() + "“";
+            assertTrue(name + " unsichtbar", text.getGlobalVisibleRect(visible));
+            assertEquals(name + " seitlich abgeschnitten", text.getWidth(), visible.width());
+            assertEquals(name + " unten abgeschnitten", text.getHeight(), visible.height());
+            Layout layout = text.getLayout();
+            assertNotNull(name, layout);
+            assertTrue(name + " passt nicht ins Feld", layout.getHeight() <= text.getHeight());
+            assertEquals(name + " gekürzt", 0,
+                    layout.getEllipsisCount(layout.getLineCount() - 1));
+        }
     }
 
     private static void assertRightPlace(PuzzleModel.State state, SyntheticPuzzle puzzle) {
