@@ -181,14 +181,41 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <com.google.android.material.chip.ChipGroup
+                <com.google.android.material.button.MaterialButtonToggleGroup
                     android:id="@+id/suggestions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     app:selectionRequired="true"
-                    app:singleLine="true"
-                    app:singleSelection="true" />
+                    app:singleSelection="true">
+
+                    <Button
+                        android:id="@+id/suggestion_1"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/suggestion_1" />
+
+                    <Button
+                        android:id="@+id/suggestion_2"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/suggestion_2" />
+
+                    <Button
+                        android:id="@+id/suggestion_3"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/suggestion_3" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
             </LinearLayout>
 
             <LinearLayout

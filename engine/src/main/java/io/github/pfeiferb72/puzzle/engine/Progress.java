@@ -14,6 +14,9 @@ public final class Progress {
 
     /** Vorlage in grober Auflösung: 1 = dort liegt schon etwas, 0 = frei oder unbekannt. */
     final Mat filled;
+    private final float[] values;
+    private final int columns;
+    private final int rows;
 
     /** Bildet Vorlagenpixel auf Fotopixel ab, zeilenweise 3×3. */
     private final double[] toPhoto;
@@ -22,6 +25,10 @@ public final class Progress {
         this.photoWidth = photoWidth;
         this.photoHeight = photoHeight;
         this.filled = filled;
+        this.columns = filled.cols();
+        this.rows = filled.rows();
+        this.values = new float[columns * rows];
+        filled.get(0, 0, values);
         this.filledShare = filledShare;
         this.toPhoto = toPhoto;
     }
@@ -36,9 +43,9 @@ public final class Progress {
 
     /** Belegung an einer Stelle der Vorlage; Koordinaten 0 bis 1. */
     double filledAt(double x, double y) {
-        int col = Math.max(0, Math.min(filled.cols() - 1, (int) (x * filled.cols())));
-        int row = Math.max(0, Math.min(filled.rows() - 1, (int) (y * filled.rows())));
-        return filled.get(row, col)[0];
+        int col = Math.max(0, Math.min(columns - 1, (int) (x * columns)));
+        int row = Math.max(0, Math.min(rows - 1, (int) (y * rows)));
+        return values[row * columns + col];
     }
 
     public void release() {

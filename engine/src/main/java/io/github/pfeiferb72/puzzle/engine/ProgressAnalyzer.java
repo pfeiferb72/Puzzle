@@ -140,7 +140,7 @@ public final class ProgressAnalyzer {
     }
 
     private static Mat filledMap(Mat photo, Reference reference, Mat h, List<Point> anchors) {
-        Reference.Level level = reference.level(0);
+        Reference.CoarseLevel level = reference.coarseLevel();
         try (Scope scope = new Scope()) {
             Rect inner = new Rect(level.pad, level.pad, level.lab.cols() - 2 * level.pad,
                     level.lab.rows() - 2 * level.pad);
@@ -168,7 +168,7 @@ public final class ProgressAnalyzer {
                     new Scalar(0));
 
             Mat lab = scope.add(Images.toLabFloat(flat));
-            Reference.Level.weightColors(lab);
+            Reference.CoarseLevel.weightColors(lab);
             Size box = new Size(level.side | 1, level.side | 1);
             Mat mean = scope.mat();
             Imgproc.blur(lab, mean, box);

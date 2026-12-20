@@ -20,7 +20,9 @@
     <string name="busy_piece">Platz wird gesucht …</string>
     <string name="busy_progress">Stand wird ausgewertet …</string>
 
-    <string name="suggestion">Vorschlag %1$d</string>
+    <string name="suggestion_1">Platz 1</string>
+    <string name="suggestion_2">Platz 2</string>
+    <string name="suggestion_3">Platz 3</string>
     <string name="certainty_high">Hier gehört es hin</string>
     <string name="certainty_medium">Wahrscheinlich hier</string>
     <string name="certainty_low">Nicht eindeutig</string>

@@ -44,6 +44,7 @@ import java.util.concurrent.Executors;
 public final class PuzzleModel extends AndroidViewModel {
 
     private static final String TAG = "Puzzle";
+    /** So viele Schaltflächen hat die Oberfläche. */
     private static final int MAX_SUGGESTIONS = 3;
     private static final int PIECE_SIZE = 2000;
     private static final int PROGRESS_SIZE = 2600;
@@ -245,8 +246,10 @@ public final class PuzzleModel extends AndroidViewModel {
 
     private void locate() {
         long start = SystemClock.elapsedRealtime();
-        List<Match> matches = new PieceLocator(reference).locate(piece, progress, MAX_SUGGESTIONS);
-        Log.i(TAG, "Messwert: Platzsuche " + (SystemClock.elapsedRealtime() - start) + " ms");
+        PieceLocator locator = new PieceLocator(reference);
+        List<Match> matches = locator.locate(piece, progress, MAX_SUGGESTIONS);
+        Log.i(TAG, "Messwert: Platzsuche " + (SystemClock.elapsedRealtime() - start) + " ms ("
+                + locator.timings() + ")");
         List<Suggestion> suggestions = new ArrayList<>();
         for (Match match : matches) {
             int n = piece.outline.size();

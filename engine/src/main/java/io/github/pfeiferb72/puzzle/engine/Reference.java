@@ -36,7 +36,8 @@ public final class Reference {
     /** Pixel pro Teilseite in den Suchstufen, grob bis fein. */
     final int[] detail;
 
-    private final Level[] levels;
+    private CoarseLevel coarse;
+    private final FineLevel[] fine;
 
     public Reference(Mat bgr, int pieces) {
         if (bgr.empty() || pieces < 2) {
@@ -51,7 +52,7 @@ public final class Reference {
         this.columns = grid[0];
         this.rows = grid[1];
         this.detail = searchLevels(pieceSide, pieces);
-        this.levels = new Level[this.detail.length];
+        this.fine = new FineLevel[this.detail.length];
     }
 
     private static int[] searchLevels(double pieceSide, int pieces) {
@@ -78,22 +79,56 @@ public final class Reference {
         return best;
     }
 
-    synchronized Level level(int index) {
-        if (levels[index] == null) {
-            levels[index] = new Level(bgr, detail[index], detail[index] / pieceSide);
+    synchronized CoarseLevel coarseLevel() {
+        if (coarse == null) {
+            coarse = new CoarseLevel(bgr, detail[0], detail[0] / pieceSide);
         }
-        return levels[index];
+        return coarse;
+    }
+
+    synchronized FineLevel fineLevel(int index) {
+        if (fine[index] == null) {
+            fine[index] = new FineLevel(bgr, detail[index], detail[index] / pieceSide);
+        }
+        return fine[index];
     }
 
     /** Rechnet die Suchstufen schon vor dem ersten Teil aus. */
     public void prepare() {
-        for (int i = 0; i < detail.length; i++) {
-            level(i);
+        coarseLevel();
+        for (int i = 1; i < detail.length; i++) {
+            fineLevel(i);
         }
     }
 
-    /** Vorlage in einer Auflösung, mit lokalen Mittelwerten und Kontrasten. */
-    static final class Level {
+    /** Vorlage als Lab-Bytes; die Farbkanäle sind hier noch nicht gewichtet. */
+    static final class FineLevel {
+        final int pad;
+        final int side;
+        final double scale;
+        final int width;
+        final int height;
+        final byte[] lab;
+
+        FineLevel(Mat bgr, int side, double scale) {
+            this.side = side;
+            this.scale = scale;
+            this.pad = side / 3;
+            try (Scope scope = new Scope()) {
+                Mat resized = scope.add(Images.scale(bgr, scale));
+                Imgproc.cvtColor(resized, resized, Imgproc.COLOR_BGR2Lab);
+                Mat padded = scope.mat();
+                Core.copyMakeBorder(resized, padded, pad, pad, pad, pad, Core.BORDER_REPLICATE);
+                width = padded.cols();
+                height = padded.rows();
+                lab = new byte[3 * width * height];
+                padded.get(0, 0, lab);
+            }
+        }
+    }
+
+    /** Vorlage in der gröbsten Auflösung, mit lokalen Mittelwerten und Kontrasten. */
+    static final class CoarseLevel {
         /** Rand, damit Teile an der Puzzlekante auch bei kleinen Maßfehlern noch passen. */
         final int pad;
         final int side;
@@ -102,7 +137,7 @@ public final class Reference {
         final Mat mean;
         final Mat variance;
 
-        Level(Mat bgr, int side, double scale) {
+        CoarseLevel(Mat bgr, int side, double scale) {
             this.side = side;
             this.scale = scale;
             this.pad = side / 3;

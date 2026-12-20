@@ -105,6 +105,13 @@ public class AppTest {
             checkLayout(app);
             screenshot("3-teil-gefunden");
 
+            app.onActivity(a -> {
+                a.findViewById(R.id.suggestion_2).performClick();
+                assertEquals(1, model(a).selected);
+                TextView title = a.findViewById(R.id.certainty);
+                assertEquals(a.getString(R.string.certainty_other), title.getText().toString());
+            });
+
             app.onActivity(a -> model(a).setProgress(Uri.fromFile(progress)));
             PuzzleModel.State aligned = await(app, s -> s.progressPhoto != null && s.busy == 0, 120);
             assertRightPlace(aligned, puzzle);

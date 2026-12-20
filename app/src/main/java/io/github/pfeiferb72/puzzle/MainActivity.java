@@ -25,8 +25,6 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButtonToggleGroup;
-import com.google.android.material.chip.Chip;
-import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -46,6 +44,9 @@ public final class MainActivity extends AppCompatActivity {
     /** Ein Foto vom Karton hat fast immer Rand, ein Bild aus dem Netz nicht. */
     private static final float CAMERA_INSET = 0.1f;
 
+    private static final int[] SUGGESTION_BUTTONS = {R.id.suggestion_1, R.id.suggestion_2,
+            R.id.suggestion_3};
+
     private PuzzleModel model;
     private PuzzleModel.State state = new PuzzleModel.State();
     private List<PuzzleModel.Suggestion> shown = Collections.emptyList();
@@ -59,7 +60,7 @@ public final class MainActivity extends AppCompatActivity {
     private TextView turn;
     private TextView position;
     private ImageView pieceImage;
-    private ChipGroup suggestions;
+    private MaterialButtonToggleGroup suggestions;
     private MaterialButtonToggleGroup viewSwitch;
     private PuzzleView puzzle;
     private Button takePiece;
@@ -166,6 +167,13 @@ public final class MainActivity extends AppCompatActivity {
             takePhoto(cameraPiece, PIECE);
         });
         takeProgress.setOnClickListener(v -> takePhoto(cameraProgress, PROGRESS));
+        suggestions.addOnButtonCheckedListener((group, id, checked) -> {
+            for (int i = 0; checked && i < SUGGESTION_BUTTONS.length; i++) {
+                if (SUGGESTION_BUTTONS[i] == id) {
+                    select(i);
+                }
+            }
+        });
         viewSwitch.addOnButtonCheckedListener((group, id, checked) -> {
             if (checked && model.showProgress != (id == R.id.show_progress)) {
                 model.showProgress = id == R.id.show_progress;
@@ -284,7 +292,7 @@ public final class MainActivity extends AppCompatActivity {
         boolean fresh = next.suggestions != shown;
         if (fresh) {
             shown = next.suggestions;
-            fillChips();
+            showSuggestionButtons();
         }
         viewSwitch.setVisibility(next.progressPhoto == null ? View.GONE : View.VISIBLE);
         viewSwitch.check(model.showProgress ? R.id.show_progress : R.id.show_picture);
@@ -312,27 +320,23 @@ public final class MainActivity extends AppCompatActivity {
         puzzle.setMarkers(outlines, model.selected);
     }
 
-    private void fillChips() {
-        suggestions.setOnCheckedStateChangeListener(null);
-        suggestions.removeAllViews();
+    private void showSuggestionButtons() {
         suggestions.setVisibility(shown.size() > 1 ? View.VISIBLE : View.GONE);
-        for (int i = 0; i < shown.size(); i++) {
-            Chip chip = new Chip(this);
-            chip.setId(View.generateViewId());
-            chip.setText(getString(R.string.suggestion, i + 1));
-            chip.setCheckable(true);
-            chip.setChecked(i == model.selected);
-            chip.setTag(i);
-            suggestions.addView(chip);
+        for (int i = 0; i < SUGGESTION_BUTTONS.length; i++) {
+            findViewById(SUGGESTION_BUTTONS[i])
+                    .setVisibility(i < shown.size() ? View.VISIBLE : View.GONE);
         }
-        suggestions.setOnCheckedStateChangeListener((group, ids) -> {
-            if (!ids.isEmpty()) {
-                model.selected = (int) group.findViewById(ids.get(0)).getTag();
-                renderPicture();
-                renderResult();
-                puzzle.focusSelected();
-            }
-        });
+        suggestions.check(SUGGESTION_BUTTONS[model.selected]);
+    }
+
+    private void select(int index) {
+        if (index == model.selected || index >= shown.size()) {
+            return;
+        }
+        model.selected = index;
+        renderPicture();
+        renderResult();
+        puzzle.focusSelected();
     }
 
     private void renderResult() {

@@ -44,6 +44,7 @@ public final class PieceLocator {
     private static final int BASE_SIDE = 128;
 
     private final Reference reference;
+    private final StringBuilder timings = new StringBuilder();
 
     public PieceLocator(Reference reference) {
         this.reference = reference;
@@ -66,13 +67,22 @@ public final class PieceLocator {
         }
     }
 
+    /** Dauer der Stufen der letzten Suche, zum Beispiel „grob 300 ms, 32 px 120 ms“. */
+    public String timings() {
+        return timings.toString();
+    }
+
     private List<Match> search(Piece piece, Progress progress, int limit) {
         Template.Source source = new Template.Source(piece, reference.detail);
+        timings.setLength(0);
+        long start = System.nanoTime();
         List<Candidate> candidates = coarse(source, progress);
+        start = lap("grob", start);
         double angleStep = COARSE_ANGLE_STEP / 2.0;
         double scaleStep = 0.06;
         for (int level = 1; level < reference.detail.length; level++) {
             candidates = refine(source, progress, candidates, level, angleStep, scaleStep);
+            start = lap(", " + reference.detail[level] + " px", start);
             angleStep /= 2.5;
             scaleStep /= 2;
         }
@@ -81,8 +91,14 @@ public final class PieceLocator {
     }
 
 
+    private long lap(String name, long start) {
+        long now = System.nanoTime();
+        timings.append(name).append(' ').append((now - start) / 1000000).append(" ms");
+        return now;
+    }
+
     private List<Candidate> coarse(Template.Source source, Progress progress) {
-        Reference.Level level = reference.level(0);
+        Reference.CoarseLevel level = reference.coarseLevel();
         Mat occupied = occupiedMap(level, progress);
         int angles = 360 / COARSE_ANGLE_STEP;
         List<Candidate> pool = IntStream.range(0, angles * COARSE_SCALES.length).parallel()
@@ -95,12 +111,12 @@ public final class PieceLocator {
     }
 
     /** Die besten Stellen für eine feste Drehung und Größe im ganzen Bild. */
-    private static List<Candidate> peaks(Template.Source source, Reference.Level level,
+    private static List<Candidate> peaks(Template.Source source, Reference.CoarseLevel level,
             Mat occupied, double angle, double scale) {
         List<Candidate> result = new ArrayList<>();
         Template template = source.render(0, angle, scale);
         Rect all = new Rect(0, 0, level.lab.cols(), level.lab.rows());
-        Mat score = scoreMap(level, template, all, occupied, false);
+        Mat score = scoreMap(level, template, all, occupied);
         if (score != null) {
             for (int i = 0; i < PEAKS_PER_TEMPLATE; i++) {
                 Core.MinMaxLocResult peak = Core.minMaxLoc(score);
@@ -118,84 +134,21 @@ public final class PieceLocator {
 
     private List<Candidate> refine(Template.Source source, Progress progress,
             List<Candidate> candidates, int levelIndex, double angleStep, double scaleStep) {
-        Reference.Level level = reference.level(levelIndex);
-        Mat occupied = occupiedMap(level, progress);
-        int radius = Math.round(level.side * (levelIndex == 1 ? 0.2f : 0.1f)) + 1;
-        Map<Long, Template> cache = new ConcurrentHashMap<>();
+        Reference.FineLevel level = reference.fineLevel(levelIndex);
+        int radius = Math.round(level.side * (levelIndex == 1 ? 0.14f : 0.06f)) + 1;
+        Map<Long, Stencil> cache = new ConcurrentHashMap<>();
+        Refiner refiner = new Refiner(level, progress, (angle, scale) -> cache.computeIfAbsent(
+                Math.round(((angle % 360) + 360) % 360 * 20) * 100000L + Math.round(scale * 1000),
+                key -> source.stencil(levelIndex, angle, scale, level.width)));
         List<Candidate> result = candidates.parallelStream()
-                .map(c -> climb(source, level, levelIndex, occupied, cache, c, angleStep,
-                        scaleStep, radius))
+                .map(c -> refiner.climb(c, angleStep, scaleStep, radius))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(ArrayList::new));
-        for (Template t : cache.values()) {
-            t.release();
-        }
-        release(occupied);
         return distinct(result, KEEP[levelIndex], reference.pieceSide * 0.35, 40);
     }
 
-    /** Verbessert einen Treffer zuerst grob, dann mit halber Schrittweite. */
-    private static Candidate climb(Template.Source source, Reference.Level level, int levelIndex,
-            Mat occupied, Map<Long, Template> cache, Candidate c, double angleStep,
-            double scaleStep, int radius) {
-        Candidate best = null;
-        Candidate start = c;
-        for (int pass = 0; pass < 2; pass++) {
-            for (int a = -1; a <= 1; a++) {
-                for (int s = -1; s <= 1; s++) {
-                    if (pass == 1 && a == 0 && s == 0) {
-                        continue;
-                    }
-                    Candidate tried = tryAt(source, level, levelIndex, occupied, cache, start,
-                            start.angle + a * angleStep, start.scale * (1 + s * scaleStep),
-                            pass == 0 ? radius : 2);
-                    if (tried != null && (best == null || tried.score > best.score)) {
-                        best = tried;
-                    }
-                }
-            }
-            if (best == null) {
-                return null;
-            }
-            start = best;
-            angleStep /= 2;
-            scaleStep /= 2;
-        }
-        return best;
-    }
-
-    private static Candidate tryAt(Template.Source source, Reference.Level level, int levelIndex,
-            Mat occupied, Map<Long, Template> cache, Candidate around, double angle, double scale,
-            int radius) {
-        if (scale < 0.75 || scale > 1.32) {
-            return null;
-        }
-        long key = Math.round(((angle % 360) + 360) % 360 * 20) * 100000L
-                + Math.round(scale * 1000);
-        Template template = cache.computeIfAbsent(key,
-                k -> source.render(levelIndex, angle, scale));
-        int cx = (int) Math.round(around.x * level.scale + level.pad - template.anchorX);
-        int cy = (int) Math.round(around.y * level.scale + level.pad - template.anchorY);
-        int x0 = Math.max(0, cx - radius);
-        int y0 = Math.max(0, cy - radius);
-        int x1 = Math.min(level.lab.cols(), cx + radius + 1 + template.lab.cols());
-        int y1 = Math.min(level.lab.rows(), cy + radius + 1 + template.lab.rows());
-        Rect window = new Rect(x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
-        Mat score = scoreMap(level, template, window, occupied, true);
-        if (score == null) {
-            return null;
-        }
-        Core.MinMaxLocResult peak = Core.minMaxLoc(score);
-        score.release();
-        return new Candidate(
-                (x0 + peak.maxLoc.x + template.anchorX - level.pad) / level.scale,
-                (y0 + peak.maxLoc.y + template.anchorY - level.pad) / level.scale,
-                angle, scale, peak.maxVal);
-    }
-
     /** Bewertung für jede Lage der Schablone im Fenster; {@code null}, wenn sie nicht passt. */
-    private static Mat scoreMap(Reference.Level level, Template t, Rect window, Mat occupied,
-            boolean exact) {
+    private static Mat scoreMap(Reference.CoarseLevel level, Template t, Rect window, Mat occupied) {
         int w = window.width - t.lab.cols() + 1;
         int h = window.height - t.lab.rows() + 1;
         if (w < 1 || h < 1 || t.pixels < 20) {
@@ -203,8 +156,7 @@ public final class PieceLocator {
         }
         Rect centers = new Rect(window.x + t.centerX, window.y + t.centerY, w, h);
         Mat variance = level.variance.submat(centers);
-        Mat covariance = exact ? exactCovariance(level, t, window, variance)
-                : fastCovariance(level, t, window, variance);
+        Mat covariance = covariance(level, t, window, variance);
 
         // (2·cov + c) / (σt² + σr² + c)
         Mat numerator = new Mat();
@@ -227,27 +179,11 @@ public final class PieceLocator {
         return score;
     }
 
-    /** Kovarianz aus der maskierten Kreuzkorrelation; genau, aber teuer. */
-    private static Mat exactCovariance(Reference.Level level, Template t, Rect window,
-            Mat variance) {
-        Mat area = level.lab.submat(window);
-        Mat ncc = new Mat();
-        Imgproc.matchTemplate(area, t.lab, ncc, Imgproc.TM_CCOEFF_NORMED, t.mask);
-        Core.patchNaNs(ncc, 0);
-        Core.min(ncc, new Scalar(1), ncc);
-        Core.max(ncc, new Scalar(-1), ncc);
-        Mat deviation = new Mat();
-        Core.sqrt(variance, deviation);
-        Core.multiply(ncc, deviation, ncc, Math.sqrt(t.variance));
-        release(area, deviation);
-        return ncc;
-    }
-
     /**
      * Eine einzige Korrelation mit der mittelwertfreien Schablone. Der Kontrast der Vorlage kommt
      * aus dem quadratischen Umfeld statt aus der Teileform; für die grobe Suche genügt das.
      */
-    private static Mat fastCovariance(Reference.Level level, Template t, Rect window,
+    private static Mat covariance(Reference.CoarseLevel level, Template t, Rect window,
             Mat variance) {
         Mat area = level.lab.submat(window);
         Mat covariance = new Mat();
@@ -270,7 +206,7 @@ public final class PieceLocator {
         }
     }
 
-    private Mat occupiedMap(Reference.Level level, Progress progress) {
+    private Mat occupiedMap(Reference.CoarseLevel level, Progress progress) {
         if (progress == null) {
             return null;
         }
@@ -356,6 +292,7 @@ public final class PieceLocator {
     /** Das Teil, gedreht und auf eine Suchstufe verkleinert. */
     static final class Template {
         Mat lab;
+        /** 255 auf dem Teil. */
         Mat mask;
         /** Schablone ohne Mittelwert, außerhalb der Maske 0. */
         Mat centered;
@@ -404,7 +341,7 @@ public final class PieceLocator {
                         moments.m01 / moments.m00 - piece.center().y);
 
                 Mat full = Images.toLabFloat(bgr);
-                Reference.Level.weightColors(full);
+                Reference.CoarseLevel.weightColors(full);
                 fillOutside(full, m);
                 for (int i = 0; i < lab.length; i++) {
                     double want = Math.min(1, 2.0 * detail[i] / (original * factor));
@@ -476,15 +413,20 @@ public final class PieceLocator {
                     t.variance += d * d;
                 }
                 PieceLocator.release(mean, deviation);
-                Mat one = new Mat();
-                mask8.convertTo(one, CvType.CV_32F, 1 / 255.0);
-                t.mask = new Mat();
-                Core.merge(Arrays.asList(one, one, one), t.mask);
-                t.centered = new Mat();
-                Core.subtract(t.lab, new Scalar(t.mean), t.centered);
-                Core.multiply(t.centered, t.mask, t.centered);
-                PieceLocator.release(m, turned, turnedMask, mask8, one);
+                t.mask = mask8.clone();
+                t.centered = Mat.zeros(t.lab.size(), t.lab.type());
+                Mat centered = new Mat();
+                Core.subtract(t.lab, new Scalar(t.mean), centered);
+                centered.copyTo(t.centered, t.mask);
+                PieceLocator.release(m, turned, turnedMask, mask8, centered);
                 return t;
+            }
+
+            Stencil stencil(int level, double angle, double scale, int stride) {
+                Template t = render(level, angle, scale);
+                Stencil stencil = new Stencil(t, stride);
+                t.release();
+                return stencil;
             }
         }
     }
