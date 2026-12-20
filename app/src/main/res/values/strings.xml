@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Puzzle</string>
+
+    <string name="welcome_title">Welches Puzzle legst du?</string>
+    <string name="welcome_text">Lade das Bild vom Karton. Je schärfer es ist, desto besser findet die App den Platz deiner Teile.</string>
+    <string name="pick_picture">Bild auswählen</string>
+    <string name="photograph_box">Karton fotografieren</string>
+
+    <string name="photograph_piece">Teil fotografieren</string>
+    <string name="photograph_progress">Stand fotografieren</string>
+    <string name="update_progress">Stand erneuern</string>
+    <string name="hint_start">Leg ein Teil auf einen einfarbigen Untergrund und fotografiere es von oben.</string>
+    <string name="hint_progress">%1$d %% gelegt. Die App sucht zuerst in den Lücken.</string>
+
+    <string name="tab_picture">Vorlage</string>
+    <string name="tab_progress">Mein Puzzle</string>
+
+    <string name="busy_loading">Vorlage wird vorbereitet …</string>
+    <string name="busy_piece">Platz wird gesucht …</string>
+    <string name="busy_progress">Stand wird ausgewertet …</string>
+
+    <string name="suggestion">Vorschlag %1$d</string>
+    <string name="certainty_high">Hier gehört es hin</string>
+    <string name="certainty_medium">Wahrscheinlich hier</string>
+    <string name="certainty_low">Nicht eindeutig</string>
+    <string name="certainty_other">Auch möglich</string>
+    <string name="position">Etwa Reihe %1$d von %2$d, Spalte %3$d von %4$d</string>
+    <string name="turn_none">Liegt schon richtig herum</string>
+    <string name="turn_right">%1$d° nach rechts drehen</string>
+    <string name="turn_left">%1$d° nach links drehen</string>
+    <string name="low_certainty_tip">Einfarbige Teile passen an viele Stellen. Vergleiche die Vorschläge.</string>
+    <string name="piece_image">Dein Teil, richtig gedreht</string>
+    <string name="puzzle_image">Bild des Puzzles mit markiertem Platz</string>
+
+    <string name="menu_piece_gallery">Teil aus Galerie</string>
+    <string name="menu_piece_crop">Teil von Hand zuschneiden</string>
+    <string name="menu_progress_gallery">Stand aus Galerie</string>
+    <string name="menu_progress_remove">Stand entfernen</string>
+    <string name="menu_count">Teilezahl ändern</string>
+    <string name="menu_new_gallery">Neues Puzzle: Bild auswählen</string>
+    <string name="menu_new_camera">Neues Puzzle: Karton fotografieren</string>
+
+    <string name="error_no_piece">Kein Teil erkannt. Leg es allein auf einen einfarbigen Untergrund, der sich von den Farben des Teils abhebt.</string>
+    <string name="error_no_progress">Das Foto passt nicht zur Vorlage. Fotografiere das Puzzle möglichst ganz und von oben. Ist erst wenig gelegt, klappt es oft noch nicht.</string>
+    <string name="error_load">Das Bild lässt sich nicht öffnen.</string>
+    <string name="error_save">Das Bild konnte nicht gespeichert werden. Ist noch Speicher frei?</string>
+    <string name="error_no_camera">Keine Kamera-App gefunden.</string>
+    <string name="error_search">Die Suche ist fehlgeschlagen. Versuch es mit einem neuen Foto.</string>
+    <string name="crop_piece_action">Zuschneiden</string>
+
+    <string name="crop_title_picture">Puzzlebild zuschneiden</string>
+    <string name="crop_title_piece">Teil zuschneiden</string>
+    <string name="crop_hint_picture">Zieh die Ecken genau auf die Ecken des Puzzlebilds. Rand und Schrift gehören nicht dazu.</string>
+    <string name="crop_hint_piece">Zieh die Ecken um das Teil und lass rundum etwas Untergrund stehen.</string>
+    <string name="crop_count">Teile im Puzzle</string>
+    <string name="crop_count_error">Zwischen %1$d und %2$d</string>
+    <string name="crop_done_picture">Puzzle übernehmen</string>
+    <string name="crop_done_piece">Platz suchen</string>
+    <string name="crop_invalid">Die Ecken überkreuzen sich.</string>
+    <string name="back">Zurück</string>
+    <string name="save">Speichern</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="crop_view">Zuschnitt mit vier verschiebbaren Ecken</string>
+</resources>

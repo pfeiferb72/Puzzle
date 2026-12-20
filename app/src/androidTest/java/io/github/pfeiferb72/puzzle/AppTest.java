@@ -1,0 +1,190 @@
+package io.github.pfeiferb72.puzzle;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Matrix;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.View;
+
+import androidx.lifecycle.ViewModelProvider;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ApplicationProvider;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.opencv.android.OpenCVLoader;
+import org.opencv.core.Mat;
+import org.opencv.imgproc.Imgproc;
+
+import io.github.pfeiferb72.puzzle.engine.Match;
+import io.github.pfeiferb72.puzzle.engine.SyntheticPuzzle;
+import io.github.pfeiferb72.puzzle.engine.TestPictures;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
+
+/** Spielt den ganzen Ablauf auf dem Gerät durch: Vorlage, Teil, Stand, Zuschnitt. */
+@RunWith(AndroidJUnit4.class)
+public class AppTest {
+
+    private static final int COLUMN = 18;
+    private static final int ROW = 15;
+    private static final int ANGLE = 70;
+
+    private final Context context = ApplicationProvider.getApplicationContext();
+    private PuzzleStore store;
+
+    @Before
+    public void cleanUp() {
+        assertTrue(OpenCVLoader.initLocal());
+        store = new PuzzleStore(context);
+        store.removeProgress();
+        File picture = store.picture();
+        assertTrue(!picture.exists() || picture.delete());
+    }
+
+    @Test
+    public void welcomesWithoutPuzzle() throws Exception {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            await(app, s -> s.loaded && s.busy == 0, 20);
+            app.onActivity(a -> {
+                assertEquals(View.VISIBLE, a.findViewById(R.id.welcome).getVisibility());
+                assertEquals(View.GONE, a.findViewById(R.id.content).getVisibility());
+            });
+            screenshot("1-start");
+        }
+    }
+
+    @Test
+    public void findsPieceAndShowsItInBothPictures() throws Exception {
+        SyntheticPuzzle puzzle = new SyntheticPuzzle(TestPictures.village(2400, 1600, 4), 25, 20, 9);
+        ImageFiles.saveJpeg(bitmap(puzzle.boxPicture(1800, 2)), store.picture());
+        store.setPieces(500);
+        File piece = ImageFiles.cameraFile(context, "test-teil");
+        ImageFiles.saveJpeg(bitmap(puzzle.photographPiece(COLUMN, ROW, ANGLE,
+                TestPictures.table(60, 110, 160), 1)), piece);
+        boolean[][] placed = new boolean[puzzle.rows][puzzle.columns];
+        for (int r = 8; r < puzzle.rows; r++) {
+            for (int c = 0; c < 16; c++) {
+                placed[r][c] = true;
+            }
+        }
+        File progress = ImageFiles.cameraFile(context, "test-stand");
+        ImageFiles.saveJpeg(bitmap(puzzle.photographProgress(placed,
+                TestPictures.table(95, 95, 95), 3)), progress);
+
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            await(app, s -> s.picture != null && s.busy == 0, 60);
+            screenshot("2-vorlage");
+
+            long start = SystemClock.elapsedRealtime();
+            app.onActivity(a -> model(a).findPiece(Uri.fromFile(piece)));
+            PuzzleModel.State found = await(app, s -> !s.suggestions.isEmpty() && s.busy == 0, 120);
+            Log.i("Puzzle", "Suche: " + (SystemClock.elapsedRealtime() - start) + " ms");
+            assertRightPlace(found, puzzle);
+            screenshot("3-teil-gefunden");
+
+            app.onActivity(a -> model(a).setProgress(Uri.fromFile(progress)));
+            PuzzleModel.State aligned = await(app, s -> s.progressPhoto != null && s.busy == 0, 120);
+            assertRightPlace(aligned, puzzle);
+            assertNotNull(aligned.suggestions.get(0).inProgress);
+            assertTrue("gelegt: " + aligned.filledPercent,
+                    aligned.filledPercent > 20 && aligned.filledPercent < 60);
+            screenshot("4-im-eigenen-puzzle");
+
+            app.recreate();
+            PuzzleModel.State again = await(app, s -> s.busy == 0, 20);
+            assertEquals(aligned.suggestions, again.suggestions);
+            screenshot("5-nach-neustart-der-ansicht");
+        }
+    }
+
+    @Test
+    public void cropsThePicture() throws Exception {
+        File photo = ImageFiles.cameraFile(context, "test-karton");
+        ImageFiles.saveJpeg(bitmap(TestPictures.village(1500, 1000, 4)), photo);
+        Intent intent = new CropActivity.Contract().createIntent(context,
+                new CropActivity.Request(Uri.fromFile(photo), false, 0.1f));
+        try (ActivityScenario<CropActivity> app = ActivityScenario.launchActivityForResult(intent)) {
+            long end = SystemClock.elapsedRealtime() + 20000;
+            AtomicReference<Boolean> ready = new AtomicReference<>(false);
+            while (!ready.get() && SystemClock.elapsedRealtime() < end) {
+                app.onActivity(a -> ready.set(a.findViewById(R.id.done).isEnabled()));
+                SystemClock.sleep(100);
+            }
+            assertTrue(ready.get());
+            screenshot("6-zuschnitt");
+            app.onActivity(a -> a.findViewById(R.id.done).performClick());
+            assertEquals(Activity.RESULT_OK, app.getResult().getResultCode());
+        }
+        Bitmap saved = ImageFiles.load(context, Uri.fromFile(store.picture()), 4000);
+        assertEquals(1200, saved.getWidth(), 2);
+        assertEquals(800, saved.getHeight(), 2);
+        assertFalse(store.progress().exists());
+    }
+
+    private static void assertRightPlace(PuzzleModel.State state, SyntheticPuzzle puzzle) {
+        Match best = state.suggestions.get(0).match;
+        assertEquals(COLUMN + 0.5, best.x * puzzle.columns, 0.6);
+        assertEquals(ROW + 0.5, best.y * puzzle.rows, 0.6);
+        assertEquals(360 - ANGLE, best.rotation, 15);
+    }
+
+    private static PuzzleModel model(MainActivity activity) {
+        return new ViewModelProvider(activity).get(PuzzleModel.class);
+    }
+
+    private static PuzzleModel.State await(ActivityScenario<MainActivity> app,
+            Predicate<PuzzleModel.State> done, int seconds) {
+        long end = SystemClock.elapsedRealtime() + seconds * 1000L;
+        AtomicReference<PuzzleModel.State> last = new AtomicReference<>();
+        while (SystemClock.elapsedRealtime() < end) {
+            app.onActivity(a -> last.set(model(a).state().getValue()));
+            if (done.test(last.get())) {
+                return last.get();
+            }
+            SystemClock.sleep(150);
+        }
+        throw new AssertionError("Nicht fertig nach " + seconds + " s");
+    }
+
+    private static Bitmap bitmap(Mat bgr) {
+        Mat rgba = new Mat();
+        Imgproc.cvtColor(bgr, rgba, Imgproc.COLOR_BGR2RGBA);
+        Bitmap bitmap = ImageFiles.toBitmap(rgba);
+        rgba.release();
+        return bitmap;
+    }
+
+    private void screenshot(String name) throws IOException {
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        SystemClock.sleep(900);
+        Bitmap full = InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .takeScreenshot();
+        Matrix half = new Matrix();
+        half.setScale(0.6f, 0.6f);
+        Bitmap small = Bitmap.createBitmap(full, 0, 0, full.getWidth(), full.getHeight(), half,
+                true);
+        File dir = new File(context.getFilesDir(), "screenshots");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".jpg"))) {
+            small.copy(Bitmap.Config.ARGB_8888, false)
+                    .compress(Bitmap.CompressFormat.JPEG, 85, out);
+        }
+    }
+}

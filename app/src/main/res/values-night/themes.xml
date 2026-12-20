@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Puzzle" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#8FD0C0</item>
+        <item name="colorOnPrimary">@color/felt_dark</item>
+        <item name="colorPrimaryContainer">@color/felt</item>
+        <item name="colorOnPrimaryContainer">@color/felt_light</item>
+        <item name="colorSecondaryContainer">@color/felt</item>
+        <item name="colorOnSecondaryContainer">@color/felt_light</item>
+        <item name="android:colorBackground">#121816</item>
+        <item name="colorOnBackground">#E4E9E6</item>
+        <item name="colorSurface">#121816</item>
+        <item name="colorOnSurface">#E4E9E6</item>
+        <item name="colorOnSurfaceVariant">#A5B1AC</item>
+        <item name="colorOutline">#3D4945</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

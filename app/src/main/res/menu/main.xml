@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <group android:id="@+id/group_puzzle">
+        <item android:id="@+id/menu_piece_gallery" android:title="@string/menu_piece_gallery" />
+        <item android:id="@+id/menu_piece_crop" android:title="@string/menu_piece_crop" />
+        <item android:id="@+id/menu_progress_gallery" android:title="@string/menu_progress_gallery" />
+        <item android:id="@+id/menu_progress_remove" android:title="@string/menu_progress_remove" />
+        <item android:id="@+id/menu_count" android:title="@string/menu_count" />
+        <item android:id="@+id/menu_new_gallery" android:title="@string/menu_new_gallery" />
+        <item android:id="@+id/menu_new_camera" android:title="@string/menu_new_camera" />
+    </group>
+</menu>

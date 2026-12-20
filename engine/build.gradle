@@ -1,0 +1,37 @@
+// Reine Java-Bibliothek: läuft im Unit-Test auf dem PC und unverändert auf dem Handy.
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+sourceSets {
+    test {
+        java.srcDir 'src/shared/java'
+    }
+}
+
+// Desktop-Build von OpenCV samt nativen Bibliotheken. Auf Android kommt OpenCV aus :app.
+def desktopOpenCv = 'org.openpnp:opencv:4.9.0-0'
+
+dependencies {
+    compileOnly desktopOpenCv
+    testImplementation desktopOpenCv
+    testImplementation 'junit:junit:4.13.2'
+}
+
+test {
+    maxHeapSize = '1g'
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'full'
+        showStandardStreams = true
+    }
+}

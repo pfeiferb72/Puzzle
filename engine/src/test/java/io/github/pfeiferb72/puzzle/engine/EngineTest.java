@@ -1,0 +1,121 @@
+package io.github.pfeiferb72.puzzle.engine;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.BeforeClass;
+import org.junit.Test;
+import org.opencv.core.Core;
+import org.opencv.core.Mat;
+
+import java.util.List;
+
+public class EngineTest {
+
+    private static SyntheticPuzzle puzzle;
+    private static Reference reference;
+
+    @BeforeClass
+    public static void setUp() throws Exception {
+        try {
+            // Auf dem PC liefert org.openpnp die native Bibliothek mit.
+            Class.forName("nu.pattern.OpenCV").getMethod("loadLocally").invoke(null);
+        } catch (ClassNotFoundException e) {
+            System.loadLibrary(Core.NATIVE_LIBRARY_NAME);
+        }
+        puzzle = new SyntheticPuzzle(TestPictures.village(2400, 1600, 4), 25, 20, 9);
+        reference = new Reference(puzzle.boxPicture(1800, 2), 500);
+        reference.prepare();
+    }
+
+    @Test
+    public void findsPiecesInAnyRotation() {
+        int[][] cells = {{3, 14}, {12, 13}, {21, 12}, {7, 17}, {18, 18}, {0, 15}, {24, 19},
+                {11, 9}, {5, 11}, {15, 16}, {20, 8}, {9, 12}};
+        Mat[] tables = {TestPictures.table(60, 110, 160), TestPictures.table(225, 228, 230),
+                TestPictures.table(95, 95, 95), TestPictures.table(120, 60, 35)};
+        PieceLocator locator = new PieceLocator(reference);
+        int first = 0;
+        for (int i = 0; i < cells.length; i++) {
+            double angle = (i * 73 + 10) % 360;
+            Mat photo = puzzle.photographPiece(cells[i][0], cells[i][1], angle, tables[i % 4], i);
+            Piece piece = PieceSegmenter.segment(photo);
+            assertNotNull("Teil " + i + " nicht erkannt", piece);
+            List<Match> found = locator.locate(piece, null, 3);
+            int rank = rank(found, cells[i][0], cells[i][1], angle);
+            System.out.printf("Teil %d: Rang %d, Anteil %.2f%n", i, rank, found.get(0).confidence);
+            if (rank == 0) {
+                first++;
+            }
+            photo.release();
+            piece.release();
+        }
+        assertTrue("nur " + first + " von " + cells.length, first >= 10);
+    }
+
+    @Test
+    public void emptyTableHasNoPiece() {
+        assertNull(PieceSegmenter.segment(TestPictures.table(95, 95, 95)));
+    }
+
+    @Test
+    public void alignsProgressPhoto() {
+        boolean[][] placed = new boolean[puzzle.rows][puzzle.columns];
+        for (int r = 8; r < puzzle.rows; r++) {
+            for (int c = 0; c < 14; c++) {
+                placed[r][c] = true;
+            }
+        }
+        Mat photo = puzzle.photographProgress(placed, TestPictures.table(60, 110, 160), 3);
+        Progress progress = ProgressAnalyzer.analyze(photo, reference);
+        assertNotNull(progress);
+        assertTrue(filled(progress, 6, 14) > 0.7);
+        assertTrue(filled(progress, 11, 17) > 0.7);
+        assertTrue(filled(progress, 20, 14) < 0.2);
+        assertTrue(filled(progress, 12, 3) < 0.2);
+
+        // Ein Punkt der Vorlage muss im Foto dieselbe Stelle treffen wie beim Fotografieren.
+        double[] there = progress.toPhoto(reference.width * 0.3, reference.height * 0.7);
+        double[] truth = puzzle.lastPhotoPosition(0.3, 0.7);
+        assertEquals(truth[0], there[0], 6);
+        assertEquals(truth[1], there[1], 6);
+    }
+
+    @Test
+    public void rejectsForeignProgressPhoto() {
+        SyntheticPuzzle other = new SyntheticPuzzle(TestPictures.village(1800, 1200, 77), 12, 8, 1);
+        boolean[][] all = new boolean[8][12];
+        for (boolean[] row : all) {
+            java.util.Arrays.fill(row, true);
+        }
+        Mat photo = other.photographProgress(all, TestPictures.table(95, 95, 95), 1);
+        assertNull(ProgressAnalyzer.analyze(photo, reference));
+    }
+
+    @Test
+    public void gridMatchesPieceCount() {
+        for (int pieces : new int[]{99, 500, 1000, 1500, 2000, 5000}) {
+            int[] grid = Reference.estimateGrid(700, 500, pieces);
+            assertEquals(pieces, grid[0] * grid[1], pieces * 0.04);
+            assertEquals(1.4, (double) grid[0] / grid[1], 0.25);
+        }
+    }
+
+    private static double filled(Progress progress, int column, int row) {
+        return progress.filledAt((column + 0.5) / puzzle.columns, (row + 0.5) / puzzle.rows);
+    }
+
+    private static int rank(List<Match> found, int column, int row, double angle) {
+        for (int i = 0; i < found.size(); i++) {
+            Match m = found.get(i);
+            double turn = Math.abs(((m.rotation + angle) % 360 + 540) % 360 - 180);
+            if (Math.hypot(m.x * puzzle.columns - column - 0.5, m.y * puzzle.rows - row - 0.5) < 0.6
+                    && turn < 20) {
+                return i;
+            }
+        }
+        return -1;
+    }
+}

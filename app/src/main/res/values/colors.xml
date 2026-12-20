@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="felt">#1F4D45</color>
+    <color name="felt_light">#CFE6DF</color>
+    <color name="felt_dark">#10332D</color>
+    <color name="paper">#F6F5F1</color>
+    <color name="paper_high">#FFFFFF</color>
+    <color name="ink">#1B2422</color>
+    <color name="ink_soft">#55625E</color>
+    <color name="line">#C6CEC9</color>
+    <color name="marker">#FFD23F</color>
+</resources>
