@@ -3,6 +3,7 @@ package io.github.pfeiferb72.puzzle;
 import android.app.Application;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -186,7 +187,9 @@ public final class PuzzleModel extends AndroidViewModel {
             Bitmap photo = load(uri, PIECE_SIZE);
             Mat bgr = ImageFiles.toBgr(photo);
             photo.recycle();
+            long start = SystemClock.elapsedRealtime();
             piece = PieceSegmenter.segment(bgr);
+            Log.i(TAG, "Messwert: Freistellen " + (SystemClock.elapsedRealtime() - start) + " ms");
             bgr.release();
             if (piece == null) {
                 messages.postValue(new Message(R.string.error_no_piece, true));
@@ -226,7 +229,9 @@ public final class PuzzleModel extends AndroidViewModel {
     /** Behält bei Misserfolg den alten Stand. */
     private boolean align(Bitmap photo) {
         Mat bgr = ImageFiles.toBgr(photo);
+        long start = SystemClock.elapsedRealtime();
         Progress found = ProgressAnalyzer.analyze(bgr, reference);
+        Log.i(TAG, "Messwert: Stand auswerten " + (SystemClock.elapsedRealtime() - start) + " ms");
         bgr.release();
         if (found == null) {
             return false;
@@ -239,7 +244,9 @@ public final class PuzzleModel extends AndroidViewModel {
     }
 
     private void locate() {
+        long start = SystemClock.elapsedRealtime();
         List<Match> matches = new PieceLocator(reference).locate(piece, progress, MAX_SUGGESTIONS);
+        Log.i(TAG, "Messwert: Platzsuche " + (SystemClock.elapsedRealtime() - start) + " ms");
         List<Suggestion> suggestions = new ArrayList<>();
         for (Match match : matches) {
             int n = piece.outline.size();

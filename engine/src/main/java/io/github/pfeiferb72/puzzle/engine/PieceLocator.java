@@ -55,6 +55,18 @@ public final class PieceLocator {
      * @return Vorschläge, bester zuerst
      */
     public List<Match> locate(Piece piece, Progress progress, int limit) {
+        // Parallel wird hier über die Schablonen gerechnet. Würde OpenCV jede einzelne
+        // Korrelation zusätzlich aufteilen, stünden sich auf dem Handy die Threads im Weg.
+        int threads = Core.getNumThreads();
+        Core.setNumThreads(1);
+        try {
+            return search(piece, progress, limit);
+        } finally {
+            Core.setNumThreads(threads);
+        }
+    }
+
+    private List<Match> search(Piece piece, Progress progress, int limit) {
         Template.Source source = new Template.Source(piece, reference.detail);
         List<Candidate> candidates = coarse(source, progress);
         double angleStep = COARSE_ANGLE_STEP / 2.0;
