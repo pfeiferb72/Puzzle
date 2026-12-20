@@ -64,7 +64,7 @@ final class Benchmark {
                     if (rank >= 0) ok3++;
                     if (Boolean.getBoolean("csv")) {
                         System.out.printf(java.util.Locale.ROOT, "CSV,%d,%.4f,%.4f,%.4f%n", rank,
-                                found.get(0).score, found.get(1).score, found.get(2).score);
+                                found.get(0).confidence, found.get(0).score, found.get(1).score);
                     }
                     verdict = "Rang " + rank + String.format(" score %.2f anteil %.2f",
                             found.get(0).score, found.get(0).confidence);

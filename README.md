@@ -21,10 +21,10 @@ Gemessen an **simulierten** Teilefotos (Drehung, Schräglage, Schatten, Farbstic
 
 | Puzzle | Platz 1 richtig | unter den ersten 3 |
 |---|---|---|
-| 500 Teile, 7 Bilder, 140 Teile | 78 % | 81 % |
-| 1000 Teile, 9 Bilder, 180 Teile | 65 % | 73 % |
+| 500 Teile, 7 Bilder, 140 Teile | 79 % | 82 % |
+| 1000 Teile, 9 Bilder, 180 Teile | 67 % | 74 % |
 
-Detailreiche Motive liegen deutlich höher, einfarbige Flächen (Himmel, schwarzer Hintergrund) deutlich niedriger: Dort sehen viele Plätze gleich aus. Die App sagt deshalb dazu, wie sicher sie ist. Von den 178 Teilen mit einer geschätzten Sicherheit über 90 % lagen 177 richtig; die Schätzung wurde allerdings an denselben 320 Teilen angepasst.
+Detailreiche Motive liegen deutlich höher, einfarbige Flächen (Himmel, schwarzer Hintergrund) deutlich niedriger: Dort sehen viele Plätze gleich aus. Die App sagt deshalb dazu, wie sicher sie ist. Steht dort „Hier gehört es hin“, stimmte das bei 187 von 190 Teilen. Diese Schätzung wurde allerdings an denselben 320 Teilen angepasst, und ein Teil der Bilder diente auch zum Abstimmen der Suche.
 
 ## Aufbau
 
@@ -37,7 +37,7 @@ Detailreiche Motive liegen deutlich höher, einfarbige Flächen (Himmel, schwarz
 So sucht die App:
 
 - `PieceSegmenter` lernt die Farben des Untergrunds am Bildrand und stellt das Teil mit GrabCut frei.
-- `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in 24 Drehungen und 3 Größen und rechnet die besten Treffer in höherer Auflösung nach. Verglichen werden Struktur, Kontrast und mittlere Farbe.
+- `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in 24 Drehungen und 3 Größen und rechnet die besten Treffer in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
 - `ProgressAnalyzer` richtet das Foto des Stands mit SIFT-Merkmalen und einer Homographie an der Vorlage aus und erkennt belegte Stellen.
 
 ## Tests
