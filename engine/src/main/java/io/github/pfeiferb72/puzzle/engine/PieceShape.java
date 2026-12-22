@@ -28,7 +28,14 @@ public final class PieceShape {
 
     public final Kind kind;
 
-    private PieceShape(double axis, double[] flatNormals, Kind kind) {
+    /**
+     * Seitenlänge des Vierecks ohne Nasen und Löcher, in Fotopixeln. Die Fläche allein täuscht:
+     * Ein Teil mit vier Löchern ist viel kleiner als eines mit vier Nasen.
+     */
+    final double body;
+
+    private PieceShape(double axis, double[] flatNormals, Kind kind, double body) {
+        this.body = body;
         this.axis = axis;
         this.flatNormals = flatNormals;
         this.kind = kind;
@@ -70,7 +77,55 @@ public final class PieceShape {
             // Eine gerade Kante gibt die Achse genauer an als der ganze Umriss.
             axis = Math.toDegrees(Math.atan2(s, c)) / 4;
         }
-        return new PieceShape(normalize90(axis), normals, kind);
+        return new PieceShape(normalize90(axis), normals, kind, bodySide(outline, axis, side));
+    }
+
+    /** Abstand gegenüberliegender Kanten; gemessen an den geraden Stücken beiderseits der Nasen. */
+    private static double bodySide(List<Point> outline, double axis, double side) {
+        double width = baseline(outline, axis, side) + baseline(outline, axis + 180, side);
+        double height = baseline(outline, axis + 90, side) + baseline(outline, axis + 270, side);
+        double body = Math.sqrt(width * height);
+        // Ohne klare Kanten bleibt nur die Fläche.
+        return body > 0.8 * side && body < 1.25 * side ? body : side;
+    }
+
+    /** Lage der Kante in Richtung {@code direction}, gemessen vom Koordinatenursprung. */
+    private static double baseline(List<Point> outline, double direction, double side) {
+        double ux = Math.cos(Math.toRadians(direction));
+        double uy = Math.sin(Math.toRadians(direction));
+        int n = outline.size();
+        int step = Math.max(2, n / 100);
+        double middle = 0;
+        for (Point p : outline) {
+            middle += (p.x * ux + p.y * uy) / n;
+        }
+        // Nur Stücke quer zur Richtung zählen; Nasen sind rund und verteilen sich.
+        double bin = 0.02 * side;
+        double[] histogram = new double[80];
+        for (int i = 0; i < n; i++) {
+            Point a = outline.get(i);
+            Point b = outline.get((i + step) % n);
+            double length = Math.hypot(b.x - a.x, b.y - a.y);
+            double along = Math.abs((b.x - a.x) * ux + (b.y - a.y) * uy);
+            if (length > 0 && along < 0.2 * length) {
+                double s = ((a.x + b.x) * ux + (a.y + b.y) * uy) / 2 - middle;
+                int at = (int) (s / bin);
+                if (s > 0.25 * side && at < histogram.length) {
+                    histogram[at] += length;
+                }
+            }
+        }
+        double best = -1;
+        double position = 0;
+        for (int i = 1; i < histogram.length - 1; i++) {
+            double sum = histogram[i - 1] + histogram[i] + histogram[i + 1];
+            if (sum > best) {
+                best = sum;
+                position = ((i - 0.5) * histogram[i - 1] + (i + 0.5) * histogram[i]
+                        + (i + 1.5) * histogram[i + 1]) / Math.max(1e-9, sum) * bin;
+            }
+        }
+        return best <= 0 ? Double.NaN : middle + position;
     }
 
     /**

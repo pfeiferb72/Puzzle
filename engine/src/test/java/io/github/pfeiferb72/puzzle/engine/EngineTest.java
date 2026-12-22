@@ -8,7 +8,9 @@ import static org.junit.Assert.assertTrue;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.opencv.core.Core;
+import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Scalar;
 
 import java.util.Arrays;
 import java.util.List;
@@ -126,6 +128,53 @@ public class EngineTest {
         double[] truth = puzzle.lastPhotoPosition(0.3, 0.7);
         assertEquals(truth[0], there[0], 6);
         assertEquals(truth[1], there[1], 6);
+    }
+
+    /** Himmel sieht überall gleich aus; erst Nasen und Löcher der Lücke verraten den Platz. */
+    @Test
+    public void notchesFindTheGap() {
+        int[][] cells = {{4, 2}, {12, 1}, {19, 3}, {8, 4}, {15, 2}, {22, 4}, {6, 12}, {17, 15}};
+        boolean[][] placed = new boolean[puzzle.rows][puzzle.columns];
+        for (boolean[] row : placed) {
+            Arrays.fill(row, true);
+        }
+        for (int[] cell : cells) {
+            placed[cell[1]][cell[0]] = false;
+        }
+        Mat photo = puzzle.photographProgress(placed, TestPictures.table(60, 110, 160), 6);
+        Progress progress = ProgressAnalyzer.analyze(photo, reference);
+        assertNotNull(progress);
+        PieceLocator locator = new PieceLocator(reference);
+        int first = 0;
+        for (int i = 0; i < cells.length; i++) {
+            double angle = (i * 97 + 20) % 360;
+            Mat shot = puzzle.photographPiece(cells[i][0], cells[i][1], angle,
+                    TestPictures.table(60, 110, 160), 200 + i);
+            Piece piece = PieceSegmenter.segment(shot);
+            assertNotNull("Teil " + i + " nicht erkannt", piece);
+            List<Match> found = locator.locate(piece, progress, 3);
+            int rank = rank(found, cells[i][0], cells[i][1], angle);
+            System.out.printf("Lücke %d: Rang %d, passt zu %d Nachbarn, Sicherheit %.2f%n", i,
+                    rank, found.get(0).fittingSides, found.get(0).confidence);
+            if (rank == 0) {
+                first++;
+                assertTrue(found.get(0).fittingSides >= 3);
+            }
+            shot.release();
+            piece.release();
+        }
+        assertTrue("nur " + first + " von " + cells.length, first >= 7);
+    }
+
+    /** Neben einem dunklen Teil gehört der Schatten nicht zum Umriss. */
+    @Test
+    public void leavesShadowOut() {
+        SyntheticPuzzle dark = new SyntheticPuzzle(new Mat(800, 1200, CvType.CV_8UC3,
+                new Scalar(20, 14, 16)), 12, 8, 3);
+        Mat shot = dark.photographPiece(5, 4, 30, TestPictures.table(225, 228, 230), 1);
+        Piece piece = PieceSegmenter.segment(shot);
+        assertNotNull(piece);
+        assertTrue(Core.mean(piece.bgr, piece.mask).val[1] < 40);
     }
 
     @Test

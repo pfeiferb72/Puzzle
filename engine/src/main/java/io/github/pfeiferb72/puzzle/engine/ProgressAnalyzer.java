@@ -35,6 +35,13 @@ public final class ProgressAnalyzer {
 
     /** @return {@code null}, wenn das Foto nicht sicher zur Vorlage passt */
     public static Progress analyze(Mat photo, Reference reference) {
+        // Die Suche nach gleichen Bildpunkten hängt etwas vom Zufall ab. Ist erst wenig gelegt,
+        // klappt manchmal erst der zweite Anlauf.
+        Progress progress = align(photo, reference);
+        return progress != null ? progress : align(photo, reference);
+    }
+
+    private static Progress align(Mat photo, Reference reference) {
         try (Scope scope = new Scope()) {
             Mat refSmall = scope.add(Images.limitSize(reference.bgr, WORK_SIZE));
             Mat photoSmall = scope.add(Images.limitSize(photo, WORK_SIZE));
@@ -77,8 +84,81 @@ public final class ProgressAnalyzer {
                 }
             }
             Mat filled = filledMap(photo, reference, h, anchors);
+            GapMap gaps = gapMap(photo, reference, h, filled);
+            if (gaps != null) {
+                // Genauer als der grobe Vergleich, vor allem auf einfarbigen Flächen.
+                Size size = filled.size();
+                filled.release();
+                filled = gaps.filled(size, reference.pieceSide);
+            }
             return new Progress(photo.cols(), photo.rows(), filled, Core.mean(filled).val[0],
-                    matrix);
+                    matrix, gaps);
+        }
+    }
+
+    /** Feine Karte der Lücken; {@code null}, wenn das Foto dafür zu grob ist. */
+    private static GapMap gapMap(Mat photo, Reference reference, Mat h, Mat filled) {
+        double zoom = magnification(h, reference);
+        double scale = GapMap.scaleFor(reference, zoom);
+        if (scale == 0) {
+            return null;
+        }
+        try (Scope scope = new Scope()) {
+            double shrink = Math.min(1, 1.5 * scale / zoom);
+            Mat small = scope.add(Images.scale(photo, shrink));
+            // Mit einem Teil Rand ringsum: Dort ist der Tisch zu sehen.
+            int border = (int) Math.round(reference.pieceSide * scale);
+            Size inner = new Size(Math.round(reference.width * scale),
+                    Math.round(reference.height * scale));
+            Size outer = new Size(inner.width + 2 * border, inner.height + 2 * border);
+            Mat toRef = scope.add(new Mat(3, 3, CvType.CV_64F));
+            toRef.put(0, 0, 1 / scale, 0, -border / scale, 0, 1 / scale, -border / scale,
+                    0, 0, 1);
+            Mat toSmall = scope.add(new Mat(3, 3, CvType.CV_64F));
+            toSmall.put(0, 0, shrink, 0, 0, 0, shrink, 0, 0, 0, 1);
+            Mat chain = scope.mat();
+            Core.gemm(h, toRef, 1, scope.mat(), 0, chain);
+            Core.gemm(toSmall, chain, 1, scope.mat(), 0, chain);
+            int flags = Imgproc.INTER_LINEAR | Imgproc.WARP_INVERSE_MAP;
+            Mat flat = scope.mat();
+            Imgproc.warpPerspective(small, flat, chain, outer, flags, Core.BORDER_REPLICATE);
+            Mat ones = scope.add(new Mat(small.size(), CvType.CV_32F, new Scalar(1)));
+            Mat visible = scope.mat();
+            Imgproc.warpPerspective(ones, visible, chain, outer, flags, Core.BORDER_CONSTANT,
+                    new Scalar(0));
+            Rect puzzle = new Rect(border, border, (int) inner.width, (int) inner.height);
+            Mat around = scope.add(surroundings(flat, visible, puzzle, border));
+            return GapMap.build(scope.add(flat.submat(puzzle)),
+                    scope.add(visible.submat(puzzle).clone()), filled, around, reference, scale);
+        }
+    }
+
+    /** Farben neben dem Puzzle, mit etwas Abstand zu seiner Kante. */
+    private static Mat surroundings(Mat flat, Mat visible, Rect puzzle, int border) {
+        try (Scope scope = new Scope()) {
+            Mat lab = scope.add(Images.toLabFloat(flat));
+            Reference.CoarseLevel.weightColors(lab);
+            float[] seen = new float[(int) visible.total()];
+            visible.get(0, 0, seen);
+            int gap = border / 3;
+            int step = Math.max(2, border / 6);
+            List<float[]> colors = new ArrayList<>();
+            float[] pixel = new float[3];
+            for (int y = 0; y < lab.rows(); y += step) {
+                for (int x = 0; x < lab.cols(); x += step) {
+                    boolean near = x >= puzzle.x - gap && x < puzzle.x + puzzle.width + gap
+                            && y >= puzzle.y - gap && y < puzzle.y + puzzle.height + gap;
+                    if (!near && seen[y * lab.cols() + x] > 0.99) {
+                        lab.get(y, x, pixel);
+                        colors.add(pixel.clone());
+                    }
+                }
+            }
+            Mat result = new Mat(colors.size(), 1, CvType.CV_32FC3);
+            for (int i = 0; i < colors.size(); i++) {
+                result.put(i, 0, colors.get(i));
+            }
+            return result;
         }
     }
 

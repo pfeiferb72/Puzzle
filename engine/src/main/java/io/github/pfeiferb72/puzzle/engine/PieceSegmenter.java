@@ -26,6 +26,11 @@ public final class PieceSegmenter {
     private static final int WORK_SIZE = 480;
     private static final int OUTPUT_SIZE = 1400;
     private static final int BACKGROUND_COLORS = 4;
+    /** So viel Licht bleibt im dunkelsten Schatten neben einem Teil übrig. */
+    private static final double DARKEST_SHADOW = 0.45;
+    private static final double MIN_SHADOW_CONTRAST = 25;
+    /** Weiter von der Farbe des Untergrunds entfernt ist es ein Muster des Teils. */
+    private static final double MAX_SHADOW_ERROR = 22;
 
     private PieceSegmenter() {
     }
@@ -51,6 +56,7 @@ public final class PieceSegmenter {
             if (refinedArea > 0.6 * coarseArea && refinedArea < 1.6 * coarseArea) {
                 mask = refined;
             }
+            mask = scope.add(withoutShadow(small, mask));
 
             Mat full = scope.mat();
             Imgproc.resize(mask, full, image.size(), 0, 0, Imgproc.INTER_LINEAR);
@@ -198,6 +204,125 @@ public final class PieceSegmenter {
             }
             return result;
         }
+    }
+
+    /**
+     * Schneidet mitgenommenen Schatten ab. Neben dunklen Teilen hält GrabCut ihn für einen Teil
+     * des Teils. Schatten hat die Farbe des Untergrunds, nur dunkler; entfernt wird er nur, wo das
+     * Teil daneben deutlich anders aussieht.
+     */
+    private static Mat withoutShadow(Mat bgr, Mat mask) {
+        try (Scope scope = new Scope()) {
+            double side = Math.sqrt(Core.countNonZero(mask));
+            Mat image = scope.mat();
+            bgr.convertTo(image, CvType.CV_32FC3);
+            Mat outside = scope.mat();
+            Imgproc.dilate(mask, outside, scope.add(disc(side * 0.12)));
+            Core.bitwise_not(outside, outside);
+            Mat core = scope.mat();
+            Imgproc.erode(mask, core, scope.add(disc(side * 0.13)), new Point(-1, -1), 1,
+                    Core.BORDER_CONSTANT, new Scalar(0));
+            if (Core.countNonZero(outside) < 100 || Core.countNonZero(core) < 100) {
+                return mask.clone();
+            }
+            Mat table = scope.add(spread(image, outside, side * 0.25));
+            Mat piece = scope.add(spread(image, core, side * 0.15));
+
+            int n = (int) mask.total();
+            float[] pixels = new float[3 * n];
+            float[] tables = new float[3 * n];
+            float[] pieces = new float[3 * n];
+            byte[] inside = new byte[n];
+            image.get(0, 0, pixels);
+            table.get(0, 0, tables);
+            piece.get(0, 0, pieces);
+            mask.get(0, 0, inside);
+            for (int i = 0; i < n; i++) {
+                if (inside[i] != 0
+                        && shadowDistance(pieces, tables, 3 * i) > MIN_SHADOW_CONTRAST
+                        && shadowDistance(pixels, tables, 3 * i) < Math.min(MAX_SHADOW_ERROR,
+                                0.6 * distance(pixels, pieces, 3 * i))) {
+                    inside[i] = 0;
+                }
+            }
+            Mat kept = scope.add(new Mat(mask.size(), CvType.CV_8U));
+            kept.put(0, 0, inside);
+            // Nur am Rand abschneiden; Muster mitten im Teil bleiben.
+            Mat middle = scope.mat();
+            Imgproc.erode(mask, middle, scope.add(disc(side * 0.1)));
+            Core.bitwise_or(kept, middle, kept);
+            Mat smooth = scope.add(disc(2));
+            Imgproc.morphologyEx(kept, kept, Imgproc.MORPH_OPEN, smooth);
+            Imgproc.morphologyEx(kept, kept, Imgproc.MORPH_CLOSE, smooth);
+            MatOfPoint contour = bestContour(kept);
+            if (contour == null
+                    || Imgproc.contourArea(contour) < 0.65 * Core.countNonZero(mask)) {
+                return mask.clone();
+            }
+            Mat result = Mat.zeros(mask.size(), CvType.CV_8U);
+            Imgproc.drawContours(result, Collections.singletonList(contour), 0, new Scalar(255),
+                    -1);
+            return result;
+        }
+    }
+
+    private static Mat disc(double radius) {
+        int r = Math.max(1, (int) Math.round(radius));
+        return Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(2 * r + 1, 2 * r + 1));
+    }
+
+    /** Führt die Farben aus der Maske weich über das ganze Bild fort. */
+    private static Mat spread(Mat image, Mat mask, double sigma) {
+        try (Scope scope = new Scope()) {
+            // Weiches Ergebnis, ein Viertel der Auflösung genügt.
+            Size size = new Size(Math.max(1, image.cols() / 4), Math.max(1, image.rows() / 4));
+            Mat weight = scope.mat();
+            mask.convertTo(weight, CvType.CV_32F, 1 / 255.0);
+            Mat weight3 = scope.mat();
+            Core.merge(List.of(weight, weight, weight), weight3);
+            Mat colors = scope.mat();
+            Core.multiply(image, weight3, colors);
+            Scalar sum = Core.sumElems(colors);
+            double total = Math.max(1, Core.countNonZero(mask));
+            double prior = 1e-4;
+            Imgproc.resize(colors, colors, size, 0, 0, Imgproc.INTER_AREA);
+            Imgproc.resize(weight3, weight3, size, 0, 0, Imgproc.INTER_AREA);
+            Imgproc.GaussianBlur(colors, colors, new Size(0, 0), Math.max(1, sigma / 4));
+            Imgproc.GaussianBlur(weight3, weight3, new Size(0, 0), Math.max(1, sigma / 4));
+            Core.add(colors, new Scalar(prior * sum.val[0] / total, prior * sum.val[1] / total,
+                    prior * sum.val[2] / total), colors);
+            Core.add(weight3, new Scalar(prior, prior, prior), weight3);
+            Core.divide(colors, weight3, colors);
+            Mat result = new Mat();
+            Imgproc.resize(colors, result, image.size(), 0, 0, Imgproc.INTER_LINEAR);
+            return result;
+        }
+    }
+
+    /** Abstand zur nächsten Farbe, die der Untergrund im Schatten haben kann. */
+    private static double shadowDistance(float[] color, float[] table, int i) {
+        double dot = 0;
+        double norm = 1;
+        for (int c = 0; c < 3; c++) {
+            dot += color[i + c] * table[i + c];
+            norm += table[i + c] * table[i + c];
+        }
+        double shade = Math.max(DARKEST_SHADOW, Math.min(1.05, dot / norm));
+        double sum = 0;
+        for (int c = 0; c < 3; c++) {
+            double d = color[i + c] - shade * table[i + c];
+            sum += d * d;
+        }
+        return Math.sqrt(sum);
+    }
+
+    private static double distance(float[] a, float[] b, int i) {
+        double sum = 0;
+        for (int c = 0; c < 3; c++) {
+            double d = a[i + c] - b[i + c];
+            sum += d * d;
+        }
+        return Math.sqrt(sum);
     }
 
     /** Größte kompakte Fläche, mit Vorliebe für die Bildmitte. */

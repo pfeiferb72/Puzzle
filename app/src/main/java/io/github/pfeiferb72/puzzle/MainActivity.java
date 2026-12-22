@@ -367,6 +367,10 @@ public final class MainActivity extends AppCompatActivity {
                     state.kind == PieceShape.Kind.EDGE ? R.string.kind_edge
                             : R.string.kind_corner), where);
         }
+        if (match.fittingSides > 0) {
+            where = getResources().getQuantityString(R.plurals.fits_neighbours,
+                    match.fittingSides, where, match.fittingSides);
+        }
         position.setText(where);
         pieceImage.setImageBitmap(turned(state.piece, (float) match.rotation));
     }

@@ -21,7 +21,12 @@ public final class Progress {
     /** Bildet Vorlagenpixel auf Fotopixel ab, zeilenweise 3×3. */
     private final double[] toPhoto;
 
-    Progress(int photoWidth, int photoHeight, Mat filled, double filledShare, double[] toPhoto) {
+    /** Feine Karte für Nasen und Löcher; {@code null}, wenn das Foto zu grob ist. */
+    final GapMap gaps;
+
+    Progress(int photoWidth, int photoHeight, Mat filled, double filledShare, double[] toPhoto,
+            GapMap gaps) {
+        this.gaps = gaps;
         this.photoWidth = photoWidth;
         this.photoHeight = photoHeight;
         this.filled = filled;

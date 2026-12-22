@@ -34,6 +34,8 @@ public final class SyntheticPuzzle {
     private final int[][] horizontal;
     private final double[][] shift;
     private Mat lastProgress;
+    /** Verzeichnung des Objektivs im Foto des Stands; 0,005 rückt die Bildecken um 0,5 %. */
+    double lens;
 
     public SyntheticPuzzle(Mat print, int columns, int rows, long seed) {
         this.print = print;
@@ -194,7 +196,30 @@ public final class SyntheticPuzzle {
         Imgproc.warpPerspective(print, surface, m, size, Imgproc.INTER_AREA);
         surface.copyTo(photo, mask);
         Imgproc.polylines(photo, polygons, true, new Scalar(70, 70, 70), 1, Imgproc.LINE_AA);
-        return develop(photo, random);
+        return develop(lens == 0 ? photo : distort(photo, lens), random);
+    }
+
+    private static Mat distort(Mat photo, double amount) {
+        int w = photo.cols();
+        int h = photo.rows();
+        float[] map = new float[2 * w * h];
+        double cx = w / 2.0;
+        double cy = h / 2.0;
+        double corner = cx * cx + cy * cy;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                double dx = x - cx;
+                double dy = y - cy;
+                double f = 1 + amount * (dx * dx + dy * dy) / corner;
+                map[2 * (y * w + x)] = (float) (cx + dx * f);
+                map[2 * (y * w + x) + 1] = (float) (cy + dy * f);
+            }
+        }
+        Mat maps = new Mat(h, w, CvType.CV_32FC2);
+        maps.put(0, 0, map);
+        Mat result = new Mat();
+        Imgproc.remap(photo, result, maps, new Mat(), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE);
+        return result;
     }
 
     /** Wo ein Punkt der Vorlage (0 bis 1) im letzten Fortschrittsfoto liegt. */

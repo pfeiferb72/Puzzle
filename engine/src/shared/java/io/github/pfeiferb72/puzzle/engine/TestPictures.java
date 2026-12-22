@@ -113,4 +113,24 @@ public final class TestPictures {
         noise.release();
         return m;
     }
+
+    /** Holztisch mit Maserung in hellen und dunklen Streifen. */
+    public static Mat wood(long seed) {
+        Mat grain = new Mat(600, 800, CvType.CV_32F);
+        Core.setRNGSeed((int) seed);
+        Core.randn(grain, 0, 1);
+        Mat fine = new Mat();
+        Imgproc.GaussianBlur(grain, fine, new Size(0, 0), 60, 1.2);
+        Core.randn(grain, 0, 1);
+        Imgproc.GaussianBlur(grain, grain, new Size(0, 0), 90, 9);
+        Core.normalize(fine, fine, -22, 22, Core.NORM_MINMAX);
+        Core.normalize(grain, grain, -28, 28, Core.NORM_MINMAX);
+        Core.add(fine, grain, grain);
+        Mat wood = new Mat();
+        Core.merge(java.util.Arrays.asList(grain, grain, grain), wood);
+        Core.multiply(wood, new Scalar(0.6, 0.85, 1), wood);
+        Core.add(wood, new Scalar(75, 115, 165), wood);
+        wood.convertTo(wood, CvType.CV_8UC3);
+        return wood;
+    }
 }

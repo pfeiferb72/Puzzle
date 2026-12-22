@@ -26,8 +26,12 @@ public final class Match {
     public final int column;
     public final int row;
 
+    /** Seiten, an denen Nase oder Loch zu schon gelegten Nachbarn passt, 0 bis 4. */
+    public final int fittingSides;
+
     Match(double x, double y, double rotation, double scale, double score, double confidence,
-            int column, int row, double lead) {
+            int column, int row, double lead, int fittingSides) {
+        this.fittingSides = fittingSides;
         this.lead = lead;
         this.x = x;
         this.y = y;

@@ -25,8 +25,8 @@ import java.util.stream.IntStream;
  *
  * <p>Ein Teil passt nur in vier Drehungen: Seine Kanten liegen parallel zum Bildrand. Die grobe
  * Stufe probiert deshalb jede Lage in diesen vier Drehungen und drei Größen; Randteile nur am
- * passenden Rand. Die besten Treffer
- * werden in höherer Auflösung nachgerechnet. Verglichen werden Struktur (Kreuzkorrelation, gegen
+ * passenden Rand. Gibt es ein Foto des bisherigen Puzzles, kommen Lücken dazu, in die der Umriss
+ * passt ({@link GapFit}). Die besten Treffer werden in höherer Auflösung nachgerechnet. Verglichen werden Struktur (Kreuzkorrelation, gegen
  * Belichtung unempfindlich), Kontrast und mittlere Farbe.
  */
 public final class PieceLocator {
@@ -36,6 +36,9 @@ public final class PieceLocator {
     /** So weit darf die gefundene Drehung von den vier Achsrichtungen abweichen (Schrägfoto). */
     static final double MAX_SKEW = 6;
     private static final int[] KEEP = {70, 14, 14};
+    /** Mit Lückenkarte: nach dem Vorsortieren und nach jeder feineren Stufe. */
+    private static final int KEEP_FIRST_GAPS = 45;
+    private static final int KEEP_GAPS = 16;
 
     /** Stabilisiert den Vergleich einfarbiger Flächen. */
     static final double contrastFloor = 30;
@@ -80,21 +83,45 @@ public final class PieceLocator {
         Rules rules = new Rules(piece.shape, reference);
         timings.setLength(0);
         long start = System.nanoTime();
+        GapFit gaps = progress == null || progress.gaps == null ? null
+                : new GapFit(piece, progress.gaps, reference);
         List<Candidate> candidates = coarse(source, progress, rules);
         start = lap("grob", start);
+        if (gaps != null) {
+            // Einfarbige Teile fallen der groben Suche nicht auf, ihr Umriss passt aber.
+            candidates.addAll(gaps.scan(rules));
+            candidates = preselect(source, progress, rules, gaps, candidates);
+            start = lap(", Lücken", start);
+        }
         double angleStep = 3;
         double scaleStep = 0.06;
         for (int level = 1; level < reference.detail.length; level++) {
-            candidates = refine(source, progress, rules, candidates, level, angleStep, scaleStep);
+            candidates = refine(source, progress, rules, gaps, candidates, level, angleStep, scaleStep);
             start = lap(", " + reference.detail[level] + " px", start);
             angleStep /= 2;
             scaleStep /= 2;
         }
-        double rival = otherRotations(source, progress, rules, candidates);
+        double rival = otherRotations(source, progress, rules, gaps, candidates);
         source.release();
-        return toMatches(piece, source, rules, candidates, rival, limit);
+        return toMatches(piece, source, rules, candidates, rival, limit, gaps != null);
     }
 
+
+    /** Punkte an einer vorgegebenen Stelle; zeigt in den Messungen, ob die Suche sie übersah. */
+    double scoreAt(Piece piece, Progress progress, double x, double y, double angle) {
+        Template.Source source = new Template.Source(piece, reference.detail);
+        Rules rules = new Rules(piece.shape, reference);
+        GapFit gaps = progress == null || progress.gaps == null ? null
+                : new GapFit(piece, progress.gaps, reference);
+        double scale = Math.sqrt(piece.area) / piece.shape.body;
+        List<Candidate> one = new ArrayList<>();
+        one.add(new Candidate(x, y, rules.angle(rules.quarter(angle)), scale, 0));
+        for (int level = 1; level < reference.detail.length; level++) {
+            one = refine(source, progress, rules, gaps, one, level, 3.0 / level, 0.06 / level);
+        }
+        source.release();
+        return one.isEmpty() ? Double.NaN : one.get(0).score;
+    }
 
     private long lap(String name, long start) {
         long now = System.nanoTime();
@@ -119,6 +146,7 @@ public final class PieceLocator {
             Mat occupied, double angle, double scale, BorderRule rule) {
         List<Candidate> result = new ArrayList<>();
         Template template = source.render(0, angle, scale);
+        template.flattenLight();
         Rect all = new Rect(0, 0, level.lab.cols(), level.lab.rows());
         Mat score = scoreMap(level, template, all, occupied);
         if (score != null) {
@@ -195,7 +223,7 @@ public final class PieceLocator {
      * ist der Platz oft klar, die Drehung aber nicht.
      */
     private double otherRotations(Template.Source source, Progress progress, Rules rules,
-            List<Candidate> candidates) {
+            GapFit gaps, List<Candidate> candidates) {
         if (candidates.isEmpty()) {
             return Double.NEGATIVE_INFINITY;
         }
@@ -214,25 +242,45 @@ public final class PieceLocator {
         }
         int finest = reference.detail.length - 1;
         double rival = Double.NEGATIVE_INFINITY;
-        for (Candidate c : refine(source, progress, rules, turned, finest, 1.5, 0.03)) {
+        for (Candidate c : refine(source, progress, rules, gaps, turned, finest, 1.5, 0.03)) {
             rival = Math.max(rival, c.score);
         }
         return rival;
     }
 
     private List<Candidate> refine(Template.Source source, Progress progress, Rules rules,
-            List<Candidate> candidates, int levelIndex, double angleStep, double scaleStep) {
-        Reference.FineLevel level = reference.fineLevel(levelIndex);
-        int radius = Math.round(level.side * (levelIndex == 1 ? 0.14f : 0.06f)) + 1;
-        Map<Long, Stencil> cache = new ConcurrentHashMap<>();
-        Refiner refiner = new Refiner(level, progress, rules, (angle, scale) -> cache.computeIfAbsent(
-                Math.round(((angle % 360) + 360) % 360 * 20) * 100000L + Math.round(scale * 1000),
-                key -> source.stencil(levelIndex, angle, scale, level.width)));
+            GapFit gaps, List<Candidate> candidates, int levelIndex, double angleStep,
+            double scaleStep) {
+        int radius = Math.round(reference.fineLevel(levelIndex).side
+                * (levelIndex == 1 ? 0.14f : 0.06f)) + 1;
+        Refiner refiner = refiner(source, progress, rules, levelIndex);
         List<Candidate> result = candidates.parallelStream()
                 .map(c -> refiner.climb(c, angleStep, scaleStep, radius))
                 .filter(Objects::nonNull)
+                .map(c -> gaps == null ? c : c.with(gaps.near(c)))
                 .collect(Collectors.toCollection(ArrayList::new));
-        return distinct(result, KEEP[levelIndex], reference.pieceSide * 0.35, 40);
+        return distinct(result, gaps == null ? KEEP[levelIndex] : KEEP_GAPS, reference.pieceSide * 0.35, 40);
+    }
+
+    /** Bringt beide Trefferlisten auf denselben Maßstab und behält nur aussichtsreiche. */
+    private List<Candidate> preselect(Template.Source source, Progress progress, Rules rules,
+            GapFit gaps, List<Candidate> candidates) {
+        Refiner refiner = refiner(source, progress, rules, 1);
+        List<Candidate> result = candidates.parallelStream()
+                .map(c -> refiner.check(c, 3))
+                .filter(Objects::nonNull)
+                .map(c -> c.with(gaps.near(c)))
+                .collect(Collectors.toCollection(ArrayList::new));
+        return distinct(result, KEEP_FIRST_GAPS, reference.pieceSide * 0.35, 40);
+    }
+
+    private Refiner refiner(Template.Source source, Progress progress, Rules rules,
+            int levelIndex) {
+        Reference.FineLevel level = reference.fineLevel(levelIndex);
+        Map<Long, Stencil> cache = new ConcurrentHashMap<>();
+        return new Refiner(level, progress, rules, (angle, scale) -> cache.computeIfAbsent(
+                Math.round(((angle % 360) + 360) % 360 * 20) * 100000L + Math.round(scale * 1000),
+                key -> source.stencil(levelIndex, angle, scale, level.width)));
     }
 
     /** Bewertung für jede Lage der Schablone im Fenster; {@code null}, wenn sie nicht passt. */
@@ -310,7 +358,7 @@ public final class PieceLocator {
     }
 
     /** Beste Treffer ohne Dubletten; gleiche Lage in deutlich anderer Drehung zählt eigens. */
-    private static List<Candidate> distinct(List<Candidate> pool, int keep, double radius,
+    static List<Candidate> distinct(List<Candidate> pool, int keep, double radius,
             double angleRadius) {
         pool.sort((a, b) -> Double.compare(b.score, a.score));
         List<Candidate> result = new ArrayList<>();
@@ -334,7 +382,8 @@ public final class PieceLocator {
     }
 
     private List<Match> toMatches(Piece piece, Template.Source source, Rules rules,
-            List<Candidate> candidates, double rotationRival, int limit) {
+            List<Candidate> candidates, double rotationRival, int limit,
+            boolean withProgress) {
         List<Candidate> places = distinct(candidates, 8, reference.pieceSide * 0.5, 999);
         // Am selben Platz, aber anders gedreht: Bei einfarbigen Teilen oft fast gleich gut.
         double rival = rotationRival;
@@ -347,7 +396,7 @@ public final class PieceLocator {
                 }
             }
         }
-        double[] confidence = Confidence.estimate(places, rival);
+        double[] confidence = Confidence.estimate(places, rival, withProgress);
         List<Match> result = new ArrayList<>();
         for (int i = 0; i < places.size() && i < limit; i++) {
             Candidate c = places.get(i);
@@ -366,7 +415,7 @@ public final class PieceLocator {
             double lead = i > 0 ? 0 : places.size() > 1
                     ? c.score - Math.max(rival, places.get(1).score) : c.score - rival;
             result.add(new Match(c.x / reference.width, c.y / reference.height, rotation, scale,
-                    c.score, confidence[i], column, row, lead));
+                    c.score, confidence[i], column, row, lead, c.sides));
         }
         return result;
     }
@@ -382,8 +431,22 @@ public final class PieceLocator {
         final double angle;
         final double scale;
         final double score;
+        /** Seiten, an denen das Teil zu schon gelegten Nachbarn passt. */
+        final int sides;
 
         Candidate(double x, double y, double angle, double scale, double score) {
+            this(x, y, angle, scale, score, 0);
+        }
+
+        /** Rechnet ein, wie gut Nasen und Löcher zur Lücke passen. */
+        Candidate with(GapFit.Fit fit) {
+            return new Candidate(x, y, angle, scale, score + fit.points(),
+                    fit.sides);
+        }
+
+        private Candidate(double x, double y, double angle, double scale, double score,
+                int sides) {
+            this.sides = sides;
             this.x = x;
             this.y = y;
             this.angle = angle;
@@ -412,6 +475,37 @@ public final class PieceLocator {
             lab.release();
             mask.release();
             centered.release();
+        }
+
+        /** Nimmt heraus, was am Helligkeitsverlauf bloß Licht von der Seite sein kann. */
+        void flattenLight() {
+            int width = lab.cols();
+            byte[] inside = new byte[(int) mask.total()];
+            mask.get(0, 0, inside);
+            float[] values = new float[3 * inside.length];
+            centered.get(0, 0, values);
+            int[] x = new int[pixels];
+            int[] y = new int[pixels];
+            float[] light = new float[pixels];
+            int n = 0;
+            for (int i = 0; i < inside.length; i++) {
+                if (inside[i] != 0) {
+                    x[n] = i % width;
+                    y[n] = i / width;
+                    light[n++] = values[3 * i];
+                }
+            }
+            Slope slope = new Slope(light, x, y, n);
+            double tolerance = Slope.TOLERANCE * mean[0];
+            double a = slope.a - Slope.toward(slope.a, 0, tolerance);
+            double b = slope.b - Slope.toward(slope.b, 0, tolerance);
+            for (int i = 0; i < n; i++) {
+                values[3 * (y[i] * width + x[i])] -= (float) (a * slope.first[i]
+                        + b * slope.second[i]);
+            }
+            centered.put(0, 0, values);
+            variance += (slope.a - a) * (slope.a - a) - slope.a * slope.a
+                    + (slope.b - b) * (slope.b - b) - slope.b * slope.b;
         }
 
         static final class Source {

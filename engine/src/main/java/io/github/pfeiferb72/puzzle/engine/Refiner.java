@@ -53,6 +53,11 @@ final class Refiner {
         return best;
     }
 
+    /** Nur nachrechnen, ohne Drehung und Größe zu ändern. */
+    PieceLocator.Candidate check(PieceLocator.Candidate c, int radius) {
+        return tryAt(c, c.angle, c.scale, radius);
+    }
+
     private PieceLocator.Candidate tryAt(PieceLocator.Candidate around, double angle, double scale,
             int radius) {
         if (scale < 0.75 || scale > 1.32 || rules.skew(angle) > PieceLocator.MAX_SKEW) {
@@ -99,7 +104,11 @@ final class Refiner {
         float[] values = t.values;
         int base = y * level.width + x;
         int n = t.count;
+        float[] first = t.slope.first;
+        float[] second = t.slope.second;
         float product = 0;
+        float sumFirst = 0;
+        float sumSecond = 0;
         int sumL = 0;
         int sumA = 0;
         int sumB = 0;
@@ -111,6 +120,8 @@ final class Refiner {
             int a = lab[p + 1] & 0xff;
             int b = lab[p + 2] & 0xff;
             product += values[v] * l + values[v + 1] * a + values[v + 2] * b;
+            sumFirst += first[i] * l;
+            sumSecond += second[i] * l;
             sumL += l;
             sumA += a;
             sumB += b;
@@ -125,7 +136,13 @@ final class Refiner {
                 + w * w * Math.max(0, (double) squareAb / n - meanA * meanA - meanB * meanB);
 
         double floor = PieceLocator.contrastFloor;
-        double similarity = (2.0 * product / n + floor) / (t.variance + variance + floor);
+        double slopeA = sumFirst / n;
+        double slopeB = sumSecond / n;
+        double ownA = Slope.toward(t.slope.a, slopeA, t.slopeTolerance);
+        double ownB = Slope.toward(t.slope.b, slopeB, t.slopeTolerance);
+        double covariance = product / n + ownA * slopeA + ownB * slopeB;
+        double similarity = (2.0 * covariance + floor)
+                / (t.variance + ownA * ownA + ownB * ownB + variance + floor);
 
         double dl = (meanL - t.mean[0]) * PieceLocator.lightnessWeight;
         double da = meanA * w - t.mean[1];

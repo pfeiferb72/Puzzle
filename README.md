@@ -5,7 +5,7 @@ Android-App (Java), die zeigt, wo ein Puzzleteil hingehört.
 1. **Puzzlebild laden**: aus der Galerie oder den Karton fotografieren, Ecken zurechtziehen, Teilezahl angeben.
 2. **Teil fotografieren**: einzeln, von oben, auf einfarbigem Untergrund.
 3. Die App markiert den Platz, nennt Reihe und Spalte und sagt, ob du das Teil um eine Viertel- oder halbe Drehung wenden musst. Rand- und Eckteile erkennt sie an den geraden Seiten und sucht sie nur am passenden Rand.
-4. Optional **Stand fotografieren**: Dann erscheint der Platz auch im Foto deines halb fertigen Puzzles, und die App sucht zuerst in den Lücken.
+4. Optional **Stand fotografieren**: Dann erscheint der Platz auch im Foto deines halb fertigen Puzzles, die App schließt belegte Flächen aus und vergleicht Nasen und Löcher des Teils mit den Lücken. Je mehr Nachbarteile schon liegen, desto mehr bringt das.
 
 Alles läuft auf dem Handy. Die App braucht kein Internet und keine Berechtigungen.
 
@@ -19,15 +19,18 @@ Selbst bauen: Ordner in Android Studio öffnen oder `./gradlew :app:assembleDebu
 
 Gemessen an **simulierten** Teilefotos (Drehung, Schräglage, Schatten, Farbstich, Unschärfe, Rauschen), nicht an echten:
 
-| Puzzle | Platz 1 richtig | unter den ersten 3 |
-|---|---|---|
-| 500 Teile, 7 Bilder, 140 Teile | 81 % | 85 % |
-| 1000 Teile, 9 Bilder, 180 Teile | 76 % | 79 % |
-| 1000 Teile, nur Rand- und Eckteile, 108 Teile | 76 % | 82 % |
+| Puzzle | Stand | ohne Foto des Stands | mit Foto |
+|---|---|---|---|
+| 1000 Teile | 40 % gelegt | 72 % | 72 % |
+| 1000 Teile | 75 % gelegt | 88 % | 86 % |
+| 1000 Teile | 95 % gelegt | 75 % | 90 % |
+| 500 Teile | 40 % gelegt | 74 % | 75 % |
+| 500 Teile | 75 % gelegt | 65 % | 76 % |
+| 500 Teile | 95 % gelegt | 88 % | 88 % |
 
-Ob ein Teil Innen-, Rand- oder Eckteil ist, stimmte bei 417 von 428 Teilen. Die Fehler kamen fast alle daher, dass die Freistellung auf ähnlich gefärbtem Holz ein Stück des Teils abschnitt.
+Angegeben ist, wie oft der erste Vorschlag stimmte; je Zeile rund 72 Teile aus 12 Bildern. Einzelne Zeilen schwanken deshalb um etwa ±10 Punkte. Insgesamt stieg die Quote mit Foto gegenüber der vorigen Fassung bei 1000 Teilen von 73 auf 83 % und bei 500 Teilen von 69 auf 80 %.
 
-Detailreiche Motive liegen deutlich höher, einfarbige Flächen (Himmel, schwarzer Hintergrund) deutlich niedriger: Dort sehen viele Plätze gleich aus. Die App sagt deshalb dazu, wie sicher sie ist. Steht dort „Hier gehört es hin“, stimmte das bei 272 von 274 Teilen. Diese Schätzung wurde allerdings an denselben 428 Teilen angepasst, und ein Teil der Bilder diente auch zum Abstimmen der Suche.
+Einfarbige Flächen (Himmel, schwarzer Hintergrund) bleiben schwierig, solange rundum noch nichts liegt: Dort sehen viele Plätze gleich aus. Die App sagt deshalb dazu, wie sicher sie ist. Stand mit Foto „Hier gehört es hin“, stimmte das bei 299 von 304 Teilen. Die Schätzung wurde an der Hälfte dieser Teile angepasst.
 
 ## Aufbau
 
@@ -40,14 +43,18 @@ Detailreiche Motive liegen deutlich höher, einfarbige Flächen (Himmel, schwarz
 So sucht die App:
 
 - `PieceSegmenter` lernt die Farben des Untergrunds am Bildrand und stellt das Teil mit GrabCut frei.
+- Danach schneidet er Schatten ab, die neben dunklen Teilen gern mit ausgeschnitten werden.
 - `PieceShape` liest aus dem Umriss die Achsen des Teils und seine geraden Seiten. Ein Teil wird nur so eingebaut, dass seine Kanten parallel zum Bildrand liegen; es gibt also genau vier Drehungen.
 - `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in diesen vier Drehungen und 3 Größen. Eine gerade Seite muss am passenden Rand liegen, eine Seite mit Nase oder Loch nicht am Rand (`BorderRule`). Die besten Treffer rechnet es in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
-- `ProgressAnalyzer` richtet das Foto des Stands mit SIFT-Merkmalen und einer Homographie an der Vorlage aus und erkennt belegte Stellen.
+- `Slope` gleicht Licht von der Seite aus, das einfarbige Teile an einem Ende heller macht.
+- `ProgressAnalyzer` richtet das Foto des Stands mit SIFT-Merkmalen und einer Homographie an der Vorlage aus.
+- `GapMap` entscheidet für jeden Punkt dieses Fotos, ob dort ein Teil liegt oder der Tisch zu sehen ist.
+- `GapFit` legt den Umriss des Teils in die Lücken: Innen muss Tisch sein, außen je Seite ein Nachbarteil oder nichts. Das liefert zusätzliche Kandidaten und Punkte.
 
 ## Tests
 
 `./gradlew :engine:test` prüft die Erkennung auf dem PC. GitHub Actions baut bei jedem Push die App und spielt den Ablauf auf Emulatoren mit Android 8 und 15 durch; die Bildschirmfotos hängen am Lauf.
 
-Eigene Messung: `Benchmark` in `engine/src/test` mit beliebigen Bildern starten.
+Eigene Messung: `Benchmark` (einzelne Teile) oder `ProgressBenchmark` (mit Foto des Stands) in `engine/src/test` mit beliebigen Bildern starten.
 
 `app/debug.keystore` ist ein öffentlicher Test-Schlüssel, damit sich neue Builds über alte installieren lassen. Für den Play Store braucht es einen eigenen, geheimen Schlüssel.

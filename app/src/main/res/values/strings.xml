@@ -11,7 +11,7 @@
     <string name="photograph_progress">Stand fotografieren</string>
     <string name="update_progress">Stand erneuern</string>
     <string name="hint_start">Leg ein Teil auf einen einfarbigen Untergrund und fotografiere es von oben.</string>
-    <string name="hint_progress">%1$d %% gelegt. Die App sucht zuerst in den Lücken.</string>
+    <string name="hint_progress">%1$d %% gelegt. Die App sucht in den Lücken und vergleicht Nasen und Löcher.</string>
 
     <string name="tab_picture">Vorlage</string>
     <string name="tab_progress">Mein Puzzle</string>
@@ -31,6 +31,10 @@
     <string name="kind_edge">Randteil</string>
     <string name="kind_corner">Eckteil</string>
     <string name="kind_position">%1$s · %2$s</string>
+    <plurals name="fits_neighbours">
+        <item quantity="one">%1$s · passt zu %2$d Nachbarteil</item>
+        <item quantity="other">%1$s · passt zu %2$d Nachbarteilen</item>
+    </plurals>
     <string name="turn_none">Nicht drehen</string>
     <string name="turn_right">Um 90° nach rechts</string>
     <string name="turn_left">Um 90° nach links</string>
