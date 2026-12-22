@@ -41,7 +41,7 @@ So sucht die App:
 
 - `PieceSegmenter` lernt die Farben des Untergrunds am Bildrand und stellt das Teil mit GrabCut frei.
 - `PieceShape` liest aus dem Umriss die Achsen des Teils und seine geraden Seiten. Ein Teil wird nur so eingebaut, dass seine Kanten parallel zum Bildrand liegen; es gibt also genau vier Drehungen.
-- `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in diesen vier Drehungen und 3 Größen. Eine gerade Seite muss am passenden Rand liegen, eine Seite mit Nase oder Loch nicht am Rand (`BorderRule`) und rechnet die besten Treffer in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
+- `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in diesen vier Drehungen und 3 Größen. Eine gerade Seite muss am passenden Rand liegen, eine Seite mit Nase oder Loch nicht am Rand (`BorderRule`). Die besten Treffer rechnet es in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
 - `ProgressAnalyzer` richtet das Foto des Stands mit SIFT-Merkmalen und einer Homographie an der Vorlage aus und erkennt belegte Stellen.
 
 ## Tests
