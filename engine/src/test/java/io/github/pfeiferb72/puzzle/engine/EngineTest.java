@@ -47,6 +47,9 @@ public class EngineTest {
             List<Match> found = locator.locate(piece, null, 3);
             int rank = rank(found, cells[i][0], cells[i][1], angle);
             System.out.printf("Teil %d: Rang %d, Sicherheit %.2f%n", i, rank, found.get(0).confidence);
+            for (Match m : found) {
+                assertStraight(piece, m);
+            }
             if (rank == 0) {
                 first++;
             } else {
@@ -56,6 +59,45 @@ public class EngineTest {
             piece.release();
         }
         assertTrue("nur " + first + " von " + cells.length, first >= 10);
+    }
+
+    @Test
+    public void recognisesBorderAndCornerPieces() {
+        int[][] cells = {{0, 0}, {24, 19}, {24, 0}, {0, 19}, {10, 0}, {0, 7}, {24, 12}, {13, 19},
+                {12, 10}, {5, 4}};
+        PieceShape.Kind[] kinds = {PieceShape.Kind.CORNER, PieceShape.Kind.CORNER,
+                PieceShape.Kind.CORNER, PieceShape.Kind.CORNER, PieceShape.Kind.EDGE,
+                PieceShape.Kind.EDGE, PieceShape.Kind.EDGE, PieceShape.Kind.EDGE,
+                PieceShape.Kind.INNER, PieceShape.Kind.INNER};
+        PieceLocator locator = new PieceLocator(reference);
+        int first = 0;
+        for (int i = 0; i < cells.length; i++) {
+            double angle = (i * 131 + 25) % 360;
+            Mat photo = puzzle.photographPiece(cells[i][0], cells[i][1], angle,
+                    TestPictures.table(60, 110, 160), 100 + i);
+            Piece piece = PieceSegmenter.segment(photo);
+            assertEquals("Teil " + i, kinds[i], piece.shape.kind);
+            List<Match> found = locator.locate(piece, null, 3);
+            assertStraight(piece, found.get(0));
+            int rank = rank(found, cells[i][0], cells[i][1], angle);
+            System.out.printf("%s %d: Rang %d, Sicherheit %.2f%n", kinds[i], i, rank,
+                    found.get(0).confidence);
+            if (rank == 0) {
+                first++;
+            } else {
+                assertTrue("falsch und trotzdem sicher", found.get(0).confidence < 0.9);
+            }
+            photo.release();
+            piece.release();
+        }
+        // Himmel am oberen Rand ist fast einfarbig; dort darf die Suche unsicher sein.
+        assertTrue("nur " + first + " von " + cells.length, first >= 8);
+    }
+
+    /** Das Teil wird nie schief eingebaut: seine Kanten liegen parallel zum Bildrand. */
+    private static void assertStraight(Piece piece, Match match) {
+        double rest = ((match.rotation + piece.shape.axis) % 90 + 90) % 90;
+        assertEquals(0, Math.min(rest, 90 - rest), 1e-6);
     }
 
     @Test

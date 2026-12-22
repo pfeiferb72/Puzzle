@@ -22,6 +22,7 @@ import org.opencv.imgproc.Imgproc;
 import io.github.pfeiferb72.puzzle.engine.Match;
 import io.github.pfeiferb72.puzzle.engine.Piece;
 import io.github.pfeiferb72.puzzle.engine.PieceLocator;
+import io.github.pfeiferb72.puzzle.engine.PieceShape;
 import io.github.pfeiferb72.puzzle.engine.PieceSegmenter;
 import io.github.pfeiferb72.puzzle.engine.Progress;
 import io.github.pfeiferb72.puzzle.engine.ProgressAnalyzer;
@@ -69,6 +70,7 @@ public final class PuzzleModel extends AndroidViewModel {
         Bitmap progressPhoto;
         int filledPercent;
         Bitmap piece;
+        PieceShape.Kind kind = PieceShape.Kind.UNKNOWN;
         List<Suggestion> suggestions = Collections.emptyList();
         int columns;
         int rows;
@@ -82,6 +84,7 @@ public final class PuzzleModel extends AndroidViewModel {
             s.progressPhoto = progressPhoto;
             s.filledPercent = filledPercent;
             s.piece = piece;
+            s.kind = kind;
             s.suggestions = suggestions;
             s.columns = columns;
             s.rows = rows;
@@ -270,6 +273,7 @@ public final class PuzzleModel extends AndroidViewModel {
         }
         state.suggestions = suggestions;
         state.piece = cutOut(piece);
+        state.kind = piece.shape.kind;
     }
 
     private static Bitmap cutOut(Piece piece) {
@@ -297,6 +301,7 @@ public final class PuzzleModel extends AndroidViewModel {
             piece = null;
         }
         state.piece = null;
+        state.kind = PieceShape.Kind.UNKNOWN;
         state.suggestions = Collections.emptyList();
     }
 

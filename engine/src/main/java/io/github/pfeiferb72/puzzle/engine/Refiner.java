@@ -15,10 +15,13 @@ final class Refiner {
     private final Reference.FineLevel level;
     private final Progress progress;
     private final Stencils stencils;
+    private final PieceLocator.Rules rules;
 
-    Refiner(Reference.FineLevel level, Progress progress, Stencils stencils) {
+    Refiner(Reference.FineLevel level, Progress progress, PieceLocator.Rules rules,
+            Stencils stencils) {
         this.level = level;
         this.progress = progress;
+        this.rules = rules;
         this.stencils = stencils;
     }
 
@@ -52,9 +55,10 @@ final class Refiner {
 
     private PieceLocator.Candidate tryAt(PieceLocator.Candidate around, double angle, double scale,
             int radius) {
-        if (scale < 0.75 || scale > 1.32) {
+        if (scale < 0.75 || scale > 1.32 || rules.skew(angle) > PieceLocator.MAX_SKEW) {
             return null;
         }
+        BorderRule rule = rules.forAngle(angle);
         Stencil t = stencils.get(angle, scale);
         if (t.count < 20) {
             return null;
@@ -68,7 +72,12 @@ final class Refiner {
         int bestY = 0;
         for (int y = Math.max(0, cy - radius); y <= y1; y++) {
             for (int x = Math.max(0, cx - radius); x <= x1; x++) {
-                double score = score(t, x, y);
+                double penalty = rule.penalty((x + t.anchorX - level.pad) / level.scale,
+                        (y + t.anchorY - level.pad) / level.scale);
+                if (penalty >= BorderRule.FORBIDDEN) {
+                    continue;
+                }
+                double score = score(t, x, y) - penalty;
                 if (score > best) {
                     best = score;
                     bestX = x;

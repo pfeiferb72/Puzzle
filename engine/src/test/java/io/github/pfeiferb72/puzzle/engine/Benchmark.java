@@ -24,7 +24,7 @@ final class Benchmark {
         int perImage = Integer.parseInt(args[1]);
         String dump = System.getProperty("dump");
         Mat wood = args[2].equals("-") ? null : Imgcodecs.imread(args[2]);
-        int total = 0, top1 = 0, top3 = 0, lost = 0;
+        int total = 0, top1 = 0, top3 = 0, lost = 0, shapeOk = 0, shapeSeen = 0;
         long time = 0;
         for (int i = 3; i < args.length; i++) {
             Mat print = Imgcodecs.imread(args[i]);
@@ -39,10 +39,18 @@ final class Benchmark {
             for (int n = 0; n < perImage; n++) {
                 int c = random.nextInt(grid[0]);
                 int r = random.nextInt(grid[1]);
+                if (Boolean.getBoolean("border")) {
+                    // Nur Rand- und Eckteile.
+                    if (random.nextBoolean()) {
+                        r = random.nextBoolean() ? 0 : grid[1] - 1;
+                    } else {
+                        c = random.nextBoolean() ? 0 : grid[0] - 1;
+                    }
+                }
                 double angle = random.nextDouble() * 360;
                 File cached = new File(System.getProperty("java.io.tmpdir"), "puzzle-"
                         + Integer.toHexString(args[i].hashCode()) + "-" + pieces + "-"
-                        + Long.getLong("seed", 3) + "-" + n + ".png");
+                        + Long.getLong("seed", 3) + (Boolean.getBoolean("border") ? "b" : "") + "-" + n + ".png");
                 if (!cached.exists()) {
                     Imgcodecs.imwrite(cached.getPath(),
                             puzzle.photographPiece(c, r, angle, table(n % 4, wood),
@@ -58,13 +66,24 @@ final class Benchmark {
                     missing++;
                 } else {
                     List<Match> found = locator.locate(piece, null, 3);
+                    int borders = (c == 0 ? 1 : 0) + (c == grid[0] - 1 ? 1 : 0)
+                            + (r == 0 ? 1 : 0) + (r == grid[1] - 1 ? 1 : 0);
+                    PieceShape.Kind truth = borders == 0 ? PieceShape.Kind.INNER
+                            : borders == 1 ? PieceShape.Kind.EDGE : PieceShape.Kind.CORNER;
+                    shapeSeen++;
+                    if (piece.shape.kind == truth) {
+                        shapeOk++;
+                    } else {
+                        System.out.println("   Form falsch: " + piece.shape.kind + " statt " + truth
+                                + " (" + c + "," + r + ")");
+                    }
                     time += System.nanoTime() - start;
                     int rank = rank(found, box, grid, c, r, angle);
                     if (rank == 0) ok1++;
                     if (rank >= 0) ok3++;
                     if (Boolean.getBoolean("csv")) {
                         System.out.printf(java.util.Locale.ROOT, "CSV,%d,%.4f,%.4f,%.4f%n", rank,
-                                found.get(0).confidence, found.get(0).score, found.get(1).score);
+                                found.get(0).confidence, found.get(0).score, found.get(0).score - found.get(0).lead);
                     }
                     verdict = "Rang " + rank + String.format(" score %.2f anteil %.2f",
                             found.get(0).score, found.get(0).confidence);
@@ -93,6 +112,7 @@ final class Benchmark {
             top3 += ok3;
             lost += missing;
         }
+        System.out.printf("Form richtig erkannt: %d von %d%n", shapeOk, shapeSeen);
         System.out.printf("GESAMT %d Teile: Platz 1 %.1f %%, Top 3 %.1f %%, ohne %d, %d ms/Teil%n",
                 pieces, 100.0 * top1 / total, 100.0 * top3 / total, lost,
                 time / 1000000 / Math.max(1, total));

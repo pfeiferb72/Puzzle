@@ -19,12 +19,16 @@ public final class Match {
     /** Geschätzte Wahrscheinlichkeit, dass dieser Vorschlag stimmt, 0 bis 1. */
     public final double confidence;
 
+    /** Vorsprung vor dem nächstbesten Platz oder der nächstbesten Drehung; nur beim ersten. */
+    final double lead;
+
     /** Geschätzte Spalte und Reihe, ab 1 gezählt, von links oben. */
     public final int column;
     public final int row;
 
     Match(double x, double y, double rotation, double scale, double score, double confidence,
-            int column, int row) {
+            int column, int row, double lead) {
+        this.lead = lead;
         this.x = x;
         this.y = y;
         this.rotation = rotation;

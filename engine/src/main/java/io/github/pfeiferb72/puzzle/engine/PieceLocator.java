@@ -23,15 +23,18 @@ import java.util.stream.IntStream;
 /**
  * Sucht den Platz eines Teils in der Vorlage.
  *
- * <p>Die grobe Stufe probiert jede Lage in allen Drehungen und drei Größen. Die besten Treffer
+ * <p>Ein Teil passt nur in vier Drehungen: Seine Kanten liegen parallel zum Bildrand. Die grobe
+ * Stufe probiert deshalb jede Lage in diesen vier Drehungen und drei Größen; Randteile nur am
+ * passenden Rand. Die besten Treffer
  * werden in höherer Auflösung nachgerechnet. Verglichen werden Struktur (Kreuzkorrelation, gegen
  * Belichtung unempfindlich), Kontrast und mittlere Farbe.
  */
 public final class PieceLocator {
 
-    private static final int COARSE_ANGLE_STEP = 15;
     private static final double[] COARSE_SCALES = {0.88, 1.0, 1.13};
-    private static final int PEAKS_PER_TEMPLATE = 4;
+    private static final int PEAKS_PER_TEMPLATE = 16;
+    /** So weit darf die gefundene Drehung von den vier Achsrichtungen abweichen (Schrägfoto). */
+    static final double MAX_SKEW = 6;
     private static final int[] KEEP = {70, 14, 14};
 
     /** Stabilisiert den Vergleich einfarbiger Flächen. */
@@ -74,20 +77,22 @@ public final class PieceLocator {
 
     private List<Match> search(Piece piece, Progress progress, int limit) {
         Template.Source source = new Template.Source(piece, reference.detail);
+        Rules rules = new Rules(piece.shape, reference);
         timings.setLength(0);
         long start = System.nanoTime();
-        List<Candidate> candidates = coarse(source, progress);
+        List<Candidate> candidates = coarse(source, progress, rules);
         start = lap("grob", start);
-        double angleStep = COARSE_ANGLE_STEP / 2.0;
+        double angleStep = 3;
         double scaleStep = 0.06;
         for (int level = 1; level < reference.detail.length; level++) {
-            candidates = refine(source, progress, candidates, level, angleStep, scaleStep);
+            candidates = refine(source, progress, rules, candidates, level, angleStep, scaleStep);
             start = lap(", " + reference.detail[level] + " px", start);
-            angleStep /= 2.5;
+            angleStep /= 2;
             scaleStep /= 2;
         }
+        double rival = otherRotations(source, progress, rules, candidates);
         source.release();
-        return toMatches(piece, source, candidates, limit);
+        return toMatches(piece, source, rules, candidates, rival, limit);
     }
 
 
@@ -97,13 +102,12 @@ public final class PieceLocator {
         return now;
     }
 
-    private List<Candidate> coarse(Template.Source source, Progress progress) {
+    private List<Candidate> coarse(Template.Source source, Progress progress, Rules rules) {
         Reference.CoarseLevel level = reference.coarseLevel();
         Mat occupied = occupiedMap(level, progress);
-        int angles = 360 / COARSE_ANGLE_STEP;
-        List<Candidate> pool = IntStream.range(0, angles * COARSE_SCALES.length).parallel()
-                .mapToObj(i -> peaks(source, level, occupied, (i % angles) * COARSE_ANGLE_STEP,
-                        COARSE_SCALES[i / angles]))
+        List<Candidate> pool = IntStream.range(0, 4 * COARSE_SCALES.length).parallel()
+                .mapToObj(i -> peaks(source, level, occupied, rules.angle(i % 4),
+                        COARSE_SCALES[i / 4], rules.get(i % 4)))
                 .flatMap(List::stream)
                 .collect(Collectors.toCollection(ArrayList::new));
         release(occupied);
@@ -112,12 +116,13 @@ public final class PieceLocator {
 
     /** Die besten Stellen für eine feste Drehung und Größe im ganzen Bild. */
     private static List<Candidate> peaks(Template.Source source, Reference.CoarseLevel level,
-            Mat occupied, double angle, double scale) {
+            Mat occupied, double angle, double scale, BorderRule rule) {
         List<Candidate> result = new ArrayList<>();
         Template template = source.render(0, angle, scale);
         Rect all = new Rect(0, 0, level.lab.cols(), level.lab.rows());
         Mat score = scoreMap(level, template, all, occupied);
         if (score != null) {
+            applyRule(score, rule, template, level);
             for (int i = 0; i < PEAKS_PER_TEMPLATE; i++) {
                 Core.MinMaxLocResult peak = Core.minMaxLoc(score);
                 result.add(new Candidate(
@@ -132,12 +137,95 @@ public final class PieceLocator {
         return result;
     }
 
-    private List<Candidate> refine(Template.Source source, Progress progress,
+    /** Zieht die Randregel von jeder Lage der Schablone ab. */
+    private static void applyRule(Mat score, BorderRule rule, Template t,
+            Reference.CoarseLevel level) {
+        int w = score.cols();
+        int h = score.rows();
+        float[] values = new float[w * h];
+        score.get(0, 0, values);
+        for (int y = 0; y < h; y++) {
+            double cy = (y + t.anchorY - level.pad) / level.scale;
+            for (int x = 0; x < w; x++) {
+                double cx = (x + t.anchorX - level.pad) / level.scale;
+                values[y * w + x] -= (float) rule.penalty(cx, cy);
+            }
+        }
+        score.put(0, 0, values);
+    }
+
+    /** Die vier erlaubten Drehungen samt Randregel. */
+    static final class Rules {
+        private final double axis;
+        private final BorderRule[] rules = new BorderRule[4];
+
+        Rules(PieceShape shape, Reference reference) {
+            axis = shape.axis;
+            for (int k = 0; k < 4; k++) {
+                rules[k] = new BorderRule(shape, angle(k), reference);
+            }
+        }
+
+        /** OpenCV-Winkel, bei dem die Kanten des Teils parallel zum Bildrand liegen. */
+        double angle(int quarter) {
+            return axis + 90 * quarter;
+        }
+
+        int quarter(double angle) {
+            return (int) ((Math.round((angle - axis) / 90) % 4 + 4) % 4);
+        }
+
+        double skew(double angle) {
+            double d = (angle - axis) % 90;
+            d = (d + 135) % 90 - 45;
+            return Math.abs(d);
+        }
+
+        BorderRule get(int quarter) {
+            return rules[quarter];
+        }
+
+        BorderRule forAngle(double angle) {
+            return rules[quarter(angle)];
+        }
+    }
+
+    /**
+     * Bestes Ergebnis am besten Platz in einer der drei anderen Drehungen. Bei einfarbigen Teilen
+     * ist der Platz oft klar, die Drehung aber nicht.
+     */
+    private double otherRotations(Template.Source source, Progress progress, Rules rules,
+            List<Candidate> candidates) {
+        if (candidates.isEmpty()) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        Candidate best = candidates.get(0);
+        for (Candidate c : candidates) {
+            if (c.score > best.score) {
+                best = c;
+            }
+        }
+        int quarter = rules.quarter(best.angle);
+        double skew = best.angle - rules.angle(quarter);
+        List<Candidate> turned = new ArrayList<>();
+        for (int k = 1; k < 4; k++) {
+            turned.add(new Candidate(best.x, best.y, rules.angle((quarter + k) % 4) + skew,
+                    best.scale, 0));
+        }
+        int finest = reference.detail.length - 1;
+        double rival = Double.NEGATIVE_INFINITY;
+        for (Candidate c : refine(source, progress, rules, turned, finest, 1.5, 0.03)) {
+            rival = Math.max(rival, c.score);
+        }
+        return rival;
+    }
+
+    private List<Candidate> refine(Template.Source source, Progress progress, Rules rules,
             List<Candidate> candidates, int levelIndex, double angleStep, double scaleStep) {
         Reference.FineLevel level = reference.fineLevel(levelIndex);
         int radius = Math.round(level.side * (levelIndex == 1 ? 0.14f : 0.06f)) + 1;
         Map<Long, Stencil> cache = new ConcurrentHashMap<>();
-        Refiner refiner = new Refiner(level, progress, (angle, scale) -> cache.computeIfAbsent(
+        Refiner refiner = new Refiner(level, progress, rules, (angle, scale) -> cache.computeIfAbsent(
                 Math.round(((angle % 360) + 360) % 360 * 20) * 100000L + Math.round(scale * 1000),
                 key -> source.stencil(levelIndex, angle, scale, level.width)));
         List<Candidate> result = candidates.parallelStream()
@@ -245,10 +333,21 @@ public final class PieceLocator {
         return result;
     }
 
-    private List<Match> toMatches(Piece piece, Template.Source source, List<Candidate> candidates,
-            int limit) {
+    private List<Match> toMatches(Piece piece, Template.Source source, Rules rules,
+            List<Candidate> candidates, double rotationRival, int limit) {
         List<Candidate> places = distinct(candidates, 8, reference.pieceSide * 0.5, 999);
-        double[] confidence = Confidence.estimate(places);
+        // Am selben Platz, aber anders gedreht: Bei einfarbigen Teilen oft fast gleich gut.
+        double rival = rotationRival;
+        if (!places.isEmpty()) {
+            Candidate best = places.get(0);
+            for (Candidate c : candidates) {
+                if (rules.quarter(c.angle) != rules.quarter(best.angle)
+                        && Math.hypot(c.x - best.x, c.y - best.y) < reference.pieceSide * 0.5) {
+                    rival = Math.max(rival, c.score);
+                }
+            }
+        }
+        double[] confidence = Confidence.estimate(places, rival);
         List<Match> result = new ArrayList<>();
         for (int i = 0; i < places.size() && i < limit; i++) {
             Candidate c = places.get(i);
@@ -261,9 +360,13 @@ public final class PieceLocator {
                     + source.centroid.y * Math.cos(a));
             int column = cell(mx, reference.width, reference.columns);
             int row = cell(my, reference.height, reference.rows);
-            double rotation = ((-c.angle) % 360 + 360) % 360;
+            // Eingebaut wird nur in einer der vier Achsrichtungen, nie schief.
+            double placed = rules.angle(rules.quarter(c.angle));
+            double rotation = ((-placed) % 360 + 360) % 360;
+            double lead = i > 0 ? 0 : places.size() > 1
+                    ? c.score - Math.max(rival, places.get(1).score) : c.score - rival;
             result.add(new Match(c.x / reference.width, c.y / reference.height, rotation, scale,
-                    c.score, confidence[i], column, row));
+                    c.score, confidence[i], column, row, lead));
         }
         return result;
     }

@@ -29,6 +29,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
 import io.github.pfeiferb72.puzzle.engine.Match;
+import io.github.pfeiferb72.puzzle.engine.PieceShape;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -359,8 +360,14 @@ public final class MainActivity extends AppCompatActivity {
         Match match = shown.get(model.selected).match;
         certainty.setText(certaintyText(match));
         turn.setText(turnText(match.rotation));
-        position.setText(getString(R.string.position, match.row, state.rows, match.column,
-                state.columns));
+        String where = getString(R.string.position, match.row, state.rows, match.column,
+                state.columns);
+        if (state.kind == PieceShape.Kind.EDGE || state.kind == PieceShape.Kind.CORNER) {
+            where = getString(R.string.kind_position, getString(
+                    state.kind == PieceShape.Kind.EDGE ? R.string.kind_edge
+                            : R.string.kind_corner), where);
+        }
+        position.setText(where);
         pieceImage.setImageBitmap(turned(state.piece, (float) match.rotation));
     }
 
@@ -375,13 +382,19 @@ public final class MainActivity extends AppCompatActivity {
         return match.confidence >= 0.45 ? R.string.certainty_medium : R.string.certainty_low;
     }
 
+    /** Ein Teil passt nur in vier Richtungen; gemessen an der Lage auf dem Foto. */
     private String turnText(double rotation) {
-        int degrees = (int) Math.round(rotation / 5) * 5 % 360;
-        if (degrees < 10 || degrees > 350) {
-            return getString(R.string.turn_none);
+        int quarters = (int) Math.round(rotation / 90) % 4;
+        switch (quarters) {
+            case 1:
+                return getString(R.string.turn_right);
+            case 2:
+                return getString(R.string.turn_half);
+            case 3:
+                return getString(R.string.turn_left);
+            default:
+                return getString(R.string.turn_none);
         }
-        return degrees <= 180 ? getString(R.string.turn_right, degrees)
-                : getString(R.string.turn_left, 360 - degrees);
     }
 
     private static Bitmap turned(Bitmap bitmap, float degrees) {

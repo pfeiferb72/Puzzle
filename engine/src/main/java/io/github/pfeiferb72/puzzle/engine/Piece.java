@@ -20,11 +20,15 @@ public final class Piece {
     /** Fläche des Teils in Pixeln von {@link #bgr}. */
     public final double area;
 
+    /** Achsen und Art: Innen-, Rand- oder Eckteil. */
+    public final PieceShape shape;
+
     Piece(Mat bgr, Mat mask, List<Point> outline, double area) {
         this.bgr = bgr;
         this.mask = mask;
         this.outline = outline;
         this.area = area;
+        this.shape = PieceShape.of(outline, area);
     }
 
     /** Mittelpunkt des Ausschnitts; um diesen Punkt wird gedreht. */

@@ -88,7 +88,7 @@ public final class PieceSegmenter {
                     Imgproc.THRESH_BINARY | Imgproc.THRESH_OTSU);
             // Helle und dunkle Bereiche desselben Teils liegen unterschiedlich weit vom Untergrund
             // entfernt. Otsu trennt dann gern mitten im Teil, deshalb wird tiefer angesetzt.
-            double threshold = Math.max(16, Math.min(otsu * 0.6, 60));
+            double threshold = Math.max(10, Math.min(otsu * 0.4, 60));
             Imgproc.threshold(distance8, mask, threshold, 255, Imgproc.THRESH_BINARY);
 
             int k = Math.max(3, Math.min(bgr.cols(), bgr.rows()) / 100 | 1);

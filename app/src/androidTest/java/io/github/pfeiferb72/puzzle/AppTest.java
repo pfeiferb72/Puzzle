@@ -106,6 +106,9 @@ public class AppTest {
             screenshot("3-teil-gefunden");
 
             app.onActivity(a -> {
+                // 70° im Uhrzeigersinn gedreht fotografiert: eine Vierteldrehung zurück.
+                TextView turn = a.findViewById(R.id.turn);
+                assertEquals(a.getString(R.string.turn_left), turn.getText().toString());
                 a.findViewById(R.id.suggestion_2).performClick();
                 assertEquals(1, model(a).selected);
                 TextView title = a.findViewById(R.id.certainty);
