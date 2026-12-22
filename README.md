@@ -32,6 +32,8 @@ Angegeben ist, wie oft der erste Vorschlag stimmte; je Zeile rund 72 Teile aus 1
 
 Einfarbige Flächen (Himmel, schwarzer Hintergrund) bleiben schwierig, solange rundum noch nichts liegt: Dort sehen viele Plätze gleich aus. Die App sagt deshalb dazu, wie sicher sie ist. Stand mit Foto „Hier gehört es hin“, stimmte das bei 299 von 304 Teilen. Die Schätzung wurde an der Hälfte dieser Teile angepasst.
 
+Ein erster Versuch mit **echten** Fotos (500 Teile, 6 Teile auf einem Holztisch bei Lampenlicht, Vorlage war ein Foto des fertigen Puzzles): 5 von 6 Teilen richtig an erster Stelle. Beim sechsten, fast einfarbigen Teil meldete die App „Nicht eindeutig“. An diesen Fotos wurde die Erkennung auch abgestimmt.
+
 ## Aufbau
 
 | Ordner | Inhalt |
@@ -43,9 +45,9 @@ Einfarbige Flächen (Himmel, schwarzer Hintergrund) bleiben schwierig, solange r
 So sucht die App:
 
 - `PieceSegmenter` lernt die Farben des Untergrunds am Bildrand und stellt das Teil mit GrabCut frei.
-- Danach schneidet er Schatten ab, die neben dunklen Teilen gern mit ausgeschnitten werden.
+- Danach schneidet er Schatten ab, die neben dunklen Teilen gern mit ausgeschnitten werden. Weil Schatten auf Holz und braune Muster gleich aussehen, schneidet er verschieden streng und nimmt den Umriss mit den geradesten Seiten.
 - `PieceShape` liest aus dem Umriss die Achsen des Teils und seine geraden Seiten. Ein Teil wird nur so eingebaut, dass seine Kanten parallel zum Bildrand liegen; es gibt also genau vier Drehungen.
-- `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in diesen vier Drehungen und 3 Größen. Eine gerade Seite muss am passenden Rand liegen, eine Seite mit Nase oder Loch nicht am Rand (`BorderRule`). Die besten Treffer rechnet es in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
+- `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in diesen vier Drehungen und 3 Größen rund um die, bei der das Viereck des Teils eine Zelle füllt. Eine gerade Seite muss am passenden Rand liegen, eine Seite mit Nase oder Loch nicht am Rand (`BorderRule`). Die besten Treffer rechnet es in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
 - `Slope` gleicht Licht von der Seite aus, das einfarbige Teile an einem Ende heller macht.
 - `ProgressAnalyzer` richtet das Foto des Stands mit SIFT-Merkmalen und einer Homographie an der Vorlage aus.
 - `GapMap` entscheidet für jeden Punkt dieses Fotos, ob dort ein Teil liegt oder der Tisch zu sehen ist.

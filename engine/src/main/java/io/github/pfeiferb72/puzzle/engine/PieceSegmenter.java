@@ -26,8 +26,6 @@ public final class PieceSegmenter {
     private static final int WORK_SIZE = 480;
     private static final int OUTPUT_SIZE = 1400;
     private static final int BACKGROUND_COLORS = 4;
-    /** So viel Licht bleibt im dunkelsten Schatten neben einem Teil übrig. */
-    private static final double DARKEST_SHADOW = 0.45;
     private static final double MIN_SHADOW_CONTRAST = 25;
     /** Weiter von der Farbe des Untergrunds entfernt ist es ein Muster des Teils. */
     private static final double MAX_SHADOW_ERROR = 22;
@@ -56,7 +54,10 @@ public final class PieceSegmenter {
             if (refinedArea > 0.6 * coarseArea && refinedArea < 1.6 * coarseArea) {
                 mask = refined;
             }
-            mask = scope.add(withoutShadow(small, mask));
+            // Dunkles Holz im Schatten und ein braunes Muster am Rand sehen gleich aus. Deshalb wird
+            // verschieden streng geschnitten und die Form entscheidet.
+            mask = mostPieceLike(scope.add(withoutShadow(small, mask, 0.33, false)),
+                    scope.add(withoutShadow(small, mask, 0.45, true)), mask);
 
             Mat full = scope.mat();
             Imgproc.resize(mask, full, image.size(), 0, 0, Imgproc.INTER_LINEAR);
@@ -210,8 +211,11 @@ public final class PieceSegmenter {
      * Schneidet mitgenommenen Schatten ab. Neben dunklen Teilen hält GrabCut ihn für einen Teil
      * des Teils. Schatten hat die Farbe des Untergrunds, nur dunkler; entfernt wird er nur, wo das
      * Teil daneben deutlich anders aussieht.
+     *
+     * @param darkest  so viel Licht bleibt im dunkelsten Schatten übrig
+     * @param onlyEdge nur nahe am Umriss schneiden, nicht tief in Löcher hinein
      */
-    private static Mat withoutShadow(Mat bgr, Mat mask) {
+    private static Mat withoutShadow(Mat bgr, Mat mask, double darkest, boolean onlyEdge) {
         try (Scope scope = new Scope()) {
             double side = Math.sqrt(Core.countNonZero(mask));
             Mat image = scope.mat();
@@ -239,24 +243,25 @@ public final class PieceSegmenter {
             mask.get(0, 0, inside);
             for (int i = 0; i < n; i++) {
                 if (inside[i] != 0
-                        && shadowDistance(pieces, tables, 3 * i) > MIN_SHADOW_CONTRAST
-                        && shadowDistance(pixels, tables, 3 * i) < Math.min(MAX_SHADOW_ERROR,
+                        && shadowDistance(pieces, tables, 3 * i, darkest) > MIN_SHADOW_CONTRAST
+                        && shadowDistance(pixels, tables, 3 * i, darkest) < Math.min(MAX_SHADOW_ERROR,
                                 0.6 * distance(pixels, pieces, 3 * i))) {
                     inside[i] = 0;
                 }
             }
             Mat kept = scope.add(new Mat(mask.size(), CvType.CV_8U));
             kept.put(0, 0, inside);
-            // Nur am Rand abschneiden; Muster mitten im Teil bleiben.
-            Mat middle = scope.mat();
-            Imgproc.erode(mask, middle, scope.add(disc(side * 0.1)));
-            Core.bitwise_or(kept, middle, kept);
+            if (onlyEdge) {
+                Mat middle = scope.mat();
+                Imgproc.erode(mask, middle, scope.add(disc(side * 0.1)));
+                Core.bitwise_or(kept, middle, kept);
+            }
             Mat smooth = scope.add(disc(2));
             Imgproc.morphologyEx(kept, kept, Imgproc.MORPH_OPEN, smooth);
             Imgproc.morphologyEx(kept, kept, Imgproc.MORPH_CLOSE, smooth);
             MatOfPoint contour = bestContour(kept);
             if (contour == null
-                    || Imgproc.contourArea(contour) < 0.65 * Core.countNonZero(mask)) {
+                    || Imgproc.contourArea(contour) < 0.5 * Core.countNonZero(mask)) {
                 return mask.clone();
             }
             Mat result = Mat.zeros(mask.size(), CvType.CV_8U);
@@ -264,6 +269,27 @@ public final class PieceSegmenter {
                     -1);
             return result;
         }
+    }
+
+    /** Die erste Maske, deren Umriss fast so gerade Seiten hat wie der beste. */
+    private static Mat mostPieceLike(Mat... masks) {
+        double[] quality = new double[masks.length];
+        double best = 0;
+        for (int i = 0; i < masks.length; i++) {
+            MatOfPoint contour = bestContour(masks[i]);
+            if (contour != null) {
+                quality[i] = PieceShape.straightness(contour.toList(),
+                        Imgproc.contourArea(contour));
+                contour.release();
+            }
+            best = Math.max(best, quality[i]);
+        }
+        for (int i = 0; i < masks.length; i++) {
+            if (quality[i] >= 0.88 * best) {
+                return masks[i];
+            }
+        }
+        return masks[masks.length - 1];
     }
 
     private static Mat disc(double radius) {
@@ -300,14 +326,15 @@ public final class PieceSegmenter {
     }
 
     /** Abstand zur nächsten Farbe, die der Untergrund im Schatten haben kann. */
-    private static double shadowDistance(float[] color, float[] table, int i) {
+    private static double shadowDistance(float[] color, float[] table, int i,
+            double darkest) {
         double dot = 0;
         double norm = 1;
         for (int c = 0; c < 3; c++) {
             dot += color[i + c] * table[i + c];
             norm += table[i + c] * table[i + c];
         }
-        double shade = Math.max(DARKEST_SHADOW, Math.min(1.05, dot / norm));
+        double shade = Math.max(darkest, Math.min(1.05, dot / norm));
         double sum = 0;
         for (int c = 0; c < 3; c++) {
             double d = color[i + c] - shade * table[i + c];

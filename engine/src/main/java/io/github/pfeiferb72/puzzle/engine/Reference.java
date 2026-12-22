@@ -70,7 +70,7 @@ public final class Reference {
             int c = Math.max(1, (int) Math.round((double) pieces / r));
             double aspect = (width / c) / (height / r);
             double cost = Math.abs(Math.log(aspect))
-                    + 6.0 * Math.abs((double) c * r - pieces) / pieces;
+                    + 10.0 * Math.abs((double) c * r - pieces) / pieces;
             if (cost < bestCost) {
                 bestCost = cost;
                 best = new int[]{c, r};

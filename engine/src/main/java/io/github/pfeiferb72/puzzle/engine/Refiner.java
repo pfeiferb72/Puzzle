@@ -60,7 +60,7 @@ final class Refiner {
 
     private PieceLocator.Candidate tryAt(PieceLocator.Candidate around, double angle, double scale,
             int radius) {
-        if (scale < 0.75 || scale > 1.32 || rules.skew(angle) > PieceLocator.MAX_SKEW) {
+        if (!rules.allowsScale(scale) || rules.skew(angle) > PieceLocator.MAX_SKEW) {
             return null;
         }
         BorderRule rule = rules.forAngle(angle);

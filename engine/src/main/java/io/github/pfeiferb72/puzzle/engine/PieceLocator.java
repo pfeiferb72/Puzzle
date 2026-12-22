@@ -31,13 +31,16 @@ import java.util.stream.IntStream;
  */
 public final class PieceLocator {
 
-    private static final double[] COARSE_SCALES = {0.88, 1.0, 1.13};
-    private static final int PEAKS_PER_TEMPLATE = 16;
+    private static final double[] COARSE_SCALES = {0.91, 1.0, 1.1};
+    private static final int PEAKS_PER_TEMPLATE = 40;
     /** So weit darf die gefundene Drehung von den vier Achsrichtungen abweichen (Schrägfoto). */
     static final double MAX_SKEW = 6;
-    private static final int[] KEEP = {70, 14, 14};
-    /** Mit Lückenkarte: nach dem Vorsortieren und nach jeder feineren Stufe. */
-    private static final int KEEP_FIRST_GAPS = 45;
+    /** So weit weicht die Teilgröße im Foto von der Zellengröße ab (logarithmisch). */
+    static final double MAX_SCALE_ERROR = 0.17;
+    private static final int[] KEEP = {200, 14, 14};
+    /** So viele bleiben nach dem Vorsortieren. */
+    private static final int KEEP_CHECKED = 80;
+    /** Mit Lückenkarte nach jeder feineren Stufe. */
     private static final int KEEP_GAPS = 16;
 
     /** Stabilisiert den Vergleich einfarbiger Flächen. */
@@ -80,7 +83,7 @@ public final class PieceLocator {
 
     private List<Match> search(Piece piece, Progress progress, int limit) {
         Template.Source source = new Template.Source(piece, reference.detail);
-        Rules rules = new Rules(piece.shape, reference);
+        Rules rules = new Rules(piece, reference);
         timings.setLength(0);
         long start = System.nanoTime();
         GapFit gaps = progress == null || progress.gaps == null ? null
@@ -90,9 +93,11 @@ public final class PieceLocator {
         if (gaps != null) {
             // Einfarbige Teile fallen der groben Suche nicht auf, ihr Umriss passt aber.
             candidates.addAll(gaps.scan(rules));
-            candidates = preselect(source, progress, rules, gaps, candidates);
             start = lap(", Lücken", start);
         }
+        // Grob gesehen ähneln sich viele Stellen. Lieber viele davon kurz genauer prüfen.
+        candidates = preselect(source, progress, rules, gaps, candidates);
+        start = lap(", Auswahl", start);
         double angleStep = 3;
         double scaleStep = 0.06;
         for (int level = 1; level < reference.detail.length; level++) {
@@ -110,7 +115,7 @@ public final class PieceLocator {
     /** Punkte an einer vorgegebenen Stelle; zeigt in den Messungen, ob die Suche sie übersah. */
     double scoreAt(Piece piece, Progress progress, double x, double y, double angle) {
         Template.Source source = new Template.Source(piece, reference.detail);
-        Rules rules = new Rules(piece.shape, reference);
+        Rules rules = new Rules(piece, reference);
         GapFit gaps = progress == null || progress.gaps == null ? null
                 : new GapFit(piece, progress.gaps, reference);
         double scale = Math.sqrt(piece.area) / piece.shape.body;
@@ -134,7 +139,7 @@ public final class PieceLocator {
         Mat occupied = occupiedMap(level, progress);
         List<Candidate> pool = IntStream.range(0, 4 * COARSE_SCALES.length).parallel()
                 .mapToObj(i -> peaks(source, level, occupied, rules.angle(i % 4),
-                        COARSE_SCALES[i / 4], rules.get(i % 4)))
+                        rules.scale(COARSE_SCALES[i / 4]), rules.get(i % 4)))
                 .flatMap(List::stream)
                 .collect(Collectors.toCollection(ArrayList::new));
         release(occupied);
@@ -186,9 +191,13 @@ public final class PieceLocator {
     static final class Rules {
         private final double axis;
         private final BorderRule[] rules = new BorderRule[4];
+        /** Größe, bei der das Viereck des Teils genau eine Zelle füllt. */
+        private final double cellScale;
 
-        Rules(PieceShape shape, Reference reference) {
+        Rules(Piece piece, Reference reference) {
+            PieceShape shape = piece.shape;
             axis = shape.axis;
+            cellScale = Math.sqrt(piece.area) / shape.body;
             for (int k = 0; k < 4; k++) {
                 rules[k] = new BorderRule(shape, angle(k), reference);
             }
@@ -201,6 +210,14 @@ public final class PieceLocator {
 
         int quarter(double angle) {
             return (int) ((Math.round((angle - axis) / 90) % 4 + 4) % 4);
+        }
+
+        double scale(double factor) {
+            return cellScale * factor;
+        }
+
+        boolean allowsScale(double scale) {
+            return Math.abs(Math.log(scale / cellScale)) < MAX_SCALE_ERROR;
         }
 
         double skew(double angle) {
@@ -267,11 +284,11 @@ public final class PieceLocator {
             GapFit gaps, List<Candidate> candidates) {
         Refiner refiner = refiner(source, progress, rules, 1);
         List<Candidate> result = candidates.parallelStream()
-                .map(c -> refiner.check(c, 3))
+                .map(c -> refiner.check(c, 4))
                 .filter(Objects::nonNull)
-                .map(c -> c.with(gaps.near(c)))
+                .map(c -> gaps == null ? c : c.with(gaps.near(c)))
                 .collect(Collectors.toCollection(ArrayList::new));
-        return distinct(result, KEEP_FIRST_GAPS, reference.pieceSide * 0.35, 40);
+        return distinct(result, KEEP_CHECKED, reference.pieceSide * 0.35, 40);
     }
 
     private Refiner refiner(Template.Source source, Progress progress, Rules rules,

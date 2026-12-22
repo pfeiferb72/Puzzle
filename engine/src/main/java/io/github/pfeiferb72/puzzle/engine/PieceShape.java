@@ -82,15 +82,31 @@ public final class PieceShape {
 
     /** Abstand gegenüberliegender Kanten; gemessen an den geraden Stücken beiderseits der Nasen. */
     private static double bodySide(List<Point> outline, double axis, double side) {
-        double width = baseline(outline, axis, side) + baseline(outline, axis + 180, side);
-        double height = baseline(outline, axis + 90, side) + baseline(outline, axis + 270, side);
+        double width = baseline(outline, axis, side)[0]
+                + baseline(outline, axis + 180, side)[0];
+        double height = baseline(outline, axis + 90, side)[0]
+                + baseline(outline, axis + 270, side)[0];
         double body = Math.sqrt(width * height);
         // Ohne klare Kanten bleibt nur die Fläche.
         return body > 0.8 * side && body < 1.25 * side ? body : side;
     }
 
-    /** Lage der Kante in Richtung {@code direction}, gemessen vom Koordinatenursprung. */
-    private static double baseline(List<Point> outline, double direction, double side) {
+    /** Wie viel der vier Seiten wirklich gerade verläuft; ausgefranste Umrisse liegen niedrig. */
+    static double straightness(List<Point> outline, double area) {
+        double side = Math.sqrt(area);
+        double axis = dominantAxis(outline);
+        double sum = 0;
+        for (int j = 0; j < 4; j++) {
+            sum += Math.min(1, baseline(outline, axis + 90 * j, side)[1]);
+        }
+        return sum / 4;
+    }
+
+    /**
+     * Lage der Kante in Richtung {@code direction}, gemessen vom Koordinatenursprung, und Länge
+     * ihrer geraden Stücke als Anteil der Teilseite.
+     */
+    private static double[] baseline(List<Point> outline, double direction, double side) {
         double ux = Math.cos(Math.toRadians(direction));
         double uy = Math.sin(Math.toRadians(direction));
         int n = outline.size();
@@ -125,7 +141,9 @@ public final class PieceShape {
                         + (i + 1.5) * histogram[i + 1]) / Math.max(1e-9, sum) * bin;
             }
         }
-        return best <= 0 ? Double.NaN : middle + position;
+        // Die Abschnitte überlappen sich um den Faktor step.
+        return new double[]{best <= 0 ? Double.NaN : middle + position,
+                Math.max(0, best) / step / side};
     }
 
     /**
