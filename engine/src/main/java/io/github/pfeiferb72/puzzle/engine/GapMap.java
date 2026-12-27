@@ -30,6 +30,12 @@ final class GapMap {
     /** Farbrauschen, das im Foto immer vorkommt (Lab, gewichtet). */
     private static final double NOISE = 5;
 
+    /**
+     * So viel eines Stücks muss im groben Vergleich zur Vorlage passen. Lose Gruppen liegen bei
+     * höchstens 0,05, ein schmaler Rahmen aus Randteilen bei 0,3.
+     */
+    private static final double MIN_AGREEMENT = 0.15;
+
     /** Kartenpixel je Vorlagenpixel. */
     final double scale;
     final int width;
@@ -124,12 +130,47 @@ final class GapMap {
             Core.max(evidence, new Scalar(-1), evidence);
             Core.multiply(evidence, visible, evidence);
             double side = scale * reference.pieceSide;
+            dropLoose(evidence, toTable, coarse, side);
             Imgproc.GaussianBlur(evidence, evidence, new Size(0, 0), Math.max(0.6, side * 0.025));
             // Das Glätten entfernt Rauschen, macht aber auch die Kanten weich.
             Core.multiply(evidence, new Scalar(1.8), evidence);
             Core.min(evidence, new Scalar(1), evidence);
             Core.max(evidence, new Scalar(-1), evidence);
             return new GapMap(scale, evidence.cols(), evidence.rows(), values(evidence));
+        }
+    }
+
+    /**
+     * Im Rahmen liegen oft lose Teile und Gruppen, die noch nicht an ihrem Platz sind. Was als
+     * Ganzes nicht zur Vorlage darunter passt, zählt weder als belegt noch als frei.
+     */
+    private static void dropLoose(Mat evidence, Mat toTable, Mat coarse, double side) {
+        try (Scope scope = new Scope()) {
+            Mat things = scope.mat();
+            Core.compare(toTable, new Scalar(9), things, Core.CMP_GT);
+            Mat labels = scope.mat();
+            Mat stats = scope.mat();
+            int count = Imgproc.connectedComponentsWithStats(things, labels, stats, scope.mat(),
+                    4, CvType.CV_32S);
+            int[] label = new int[(int) labels.total()];
+            labels.get(0, 0, label);
+            float[] fits = values(coarse);
+            float[] result = values(evidence);
+            double[] agreement = new double[count];
+            for (int i = 0; i < label.length; i++) {
+                agreement[label[i]] += fits[i];
+            }
+            boolean[] loose = new boolean[count];
+            for (int k = 1; k < count; k++) {
+                double area = stats.get(k, Imgproc.CC_STAT_AREA)[0];
+                loose[k] = agreement[k] < MIN_AGREEMENT * area;
+            }
+            for (int i = 0; i < label.length; i++) {
+                if (loose[label[i]]) {
+                    result[i] = 0;
+                }
+            }
+            evidence.put(0, 0, result);
         }
     }
 

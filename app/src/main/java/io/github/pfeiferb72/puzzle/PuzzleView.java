@@ -29,6 +29,8 @@ public final class PuzzleView extends View {
     private static final float MAX_ZOOM = 12f;
     /** So viel Platz bekommt ein Teil nach dem Heranfahren, als Anteil der Ansicht. */
     private static final float FOCUS_SHARE = 0.2f;
+    /** Kleinere Teile (dp) bekommen zusätzlich einen Ring. */
+    private static final float SMALL_PIECE = 32;
 
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint shadePaint = new Paint();
@@ -293,18 +295,34 @@ public final class PuzzleView extends View {
 
         for (int i = 0; i < markers.size(); i++) {
             if (i != selected) {
-                markers.get(i).transform(matrix, drawn);
-                casingPaint.setStrokeWidth(3.5f * density);
-                canvas.drawPath(drawn, casingPaint);
-                linePaint.setStrokeWidth(1.5f * density);
-                canvas.drawPath(drawn, linePaint);
+                drawMarker(canvas, markers.get(i), 1.5f * density);
             }
         }
-        markers.get(selected).transform(matrix, drawn);
-        casingPaint.setStrokeWidth(7 * density);
+        drawMarker(canvas, markers.get(selected), 4 * density);
+        drawn.computeBounds(bounds, true);
+        float size = Math.max(bounds.width(), bounds.height());
+        if (size < SMALL_PIECE * density) {
+            // Herausgezoomt ist der Umriss winzig; ein Ring zeigt, wo er liegt.
+            float radius = Math.max(size, 0.6f * SMALL_PIECE * density);
+            setLineWidth(2.5f * density);
+            canvas.drawCircle(bounds.centerX(), bounds.centerY(), radius, casingPaint);
+            canvas.drawCircle(bounds.centerX(), bounds.centerY(), radius, linePaint);
+        }
+    }
+
+    /** Bei kleinen Teilen wird die Linie dünner, sonst läuft der Umriss zu. */
+    private void drawMarker(Canvas canvas, Path marker, float width) {
+        marker.transform(matrix, drawn);
+        drawn.computeBounds(bounds, true);
+        float size = Math.max(bounds.width(), bounds.height());
+        setLineWidth(Math.min(width, 0.04f * size));
         canvas.drawPath(drawn, casingPaint);
-        linePaint.setStrokeWidth(4 * density);
         canvas.drawPath(drawn, linePaint);
+    }
+
+    private void setLineWidth(float width) {
+        linePaint.setStrokeWidth(width);
+        casingPaint.setStrokeWidth(width + Math.min(3 * density, width));
     }
 
     @Override

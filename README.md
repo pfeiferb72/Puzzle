@@ -34,6 +34,8 @@ Einfarbige Flächen (Himmel, schwarzer Hintergrund) bleiben schwierig, solange r
 
 Ein erster Versuch mit **echten** Fotos (500 Teile, 6 Teile auf einem Holztisch bei Lampenlicht, Vorlage war ein Foto des fertigen Puzzles): 5 von 6 Teilen richtig an erster Stelle. Beim sechsten, fast einfarbigen Teil meldete die App „Nicht eindeutig“. An diesen Fotos wurde die Erkennung auch abgestimmt.
 
+Schwerer ist ein Foto mit vielen losen Teilen eines 2000er-Puzzles (Collage, Vorlage vom Karton fotografiert). Von 16 Teilen, jeweils samt Nachbarn ausgeschnitten, landen sieben mit klarem Motiv dem Augenschein nach am richtigen Platz. Bei Teilen, die fast nur Himmel zeigen, ist der Platz meist falsch, einmal sogar mit hoher Sicherheit.
+
 ## Aufbau
 
 | Ordner | Inhalt |
@@ -46,11 +48,12 @@ So sucht die App:
 
 - `PieceSegmenter` lernt die Farben des Untergrunds am Bildrand und stellt das Teil mit GrabCut frei.
 - Danach schneidet er Schatten ab, die neben dunklen Teilen gern mit ausgeschnitten werden. Weil Schatten auf Holz und braune Muster gleich aussehen, schneidet er verschieden streng und nimmt den Umriss mit den geradesten Seiten.
+- `PieceIsolator` hilft, wenn mehrere Teile im Foto liegen: Es probiert jede häufige Farbe als Untergrund, trennt sich berührende Teile und behält das mittlere.
 - `PieceShape` liest aus dem Umriss die Achsen des Teils und seine geraden Seiten. Ein Teil wird nur so eingebaut, dass seine Kanten parallel zum Bildrand liegen; es gibt also genau vier Drehungen.
 - `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in diesen vier Drehungen und 3 Größen rund um die, bei der das Viereck des Teils eine Zelle füllt. Eine gerade Seite muss am passenden Rand liegen, eine Seite mit Nase oder Loch nicht am Rand (`BorderRule`). Die besten Treffer rechnet es in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
 - `Slope` gleicht Licht von der Seite aus, das einfarbige Teile an einem Ende heller macht.
 - `ProgressAnalyzer` richtet das Foto des Stands mit SIFT-Merkmalen und einer Homographie an der Vorlage aus.
-- `GapMap` entscheidet für jeden Punkt dieses Fotos, ob dort ein Teil liegt oder der Tisch zu sehen ist.
+- `GapMap` entscheidet für jeden Punkt dieses Fotos, ob dort ein Teil liegt oder der Tisch zu sehen ist. Lose Gruppen im Rahmen, die nicht zur Vorlage darunter passen, zählen weder als belegt noch als frei.
 - `GapFit` legt den Umriss des Teils in die Lücken: Innen muss Tisch sein, außen je Seite ein Nachbarteil oder nichts. Das liefert zusätzliche Kandidaten und Punkte.
 
 ## Tests

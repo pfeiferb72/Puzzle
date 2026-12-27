@@ -72,6 +72,8 @@ final class Refiner {
         int cy = (int) Math.round(around.y * level.scale + level.pad - t.anchorY);
         int x1 = Math.min(level.width - t.width, cx + radius);
         int y1 = Math.min(level.height - t.height, cy + radius);
+        double misfit = rules.scaleError(scale);
+        double sizePenalty = PieceLocator.SCALE_PENALTY * misfit * misfit;
         double best = Double.NEGATIVE_INFINITY;
         int bestX = 0;
         int bestY = 0;
@@ -82,7 +84,7 @@ final class Refiner {
                 if (penalty >= BorderRule.FORBIDDEN) {
                     continue;
                 }
-                double score = score(t, x, y) - penalty;
+                double score = score(t, x, y) - penalty - sizePenalty;
                 if (score > best) {
                     best = score;
                     bestX = x;

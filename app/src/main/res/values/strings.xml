@@ -10,7 +10,7 @@
     <string name="photograph_piece">Teil fotografieren</string>
     <string name="photograph_progress">Stand fotografieren</string>
     <string name="update_progress">Stand erneuern</string>
-    <string name="hint_start">Leg ein Teil auf einen einfarbigen Untergrund und fotografiere es von oben.</string>
+    <string name="hint_start">Leg ein Teil auf einen einfarbigen Untergrund und fotografiere es von oben. Liegen mehrere im Bild, zählt das mittlere.</string>
     <string name="hint_progress">%1$d %% gelegt. Die App sucht in den Lücken und vergleicht Nasen und Löcher.</string>
 
     <string name="tab_picture">Vorlage</string>

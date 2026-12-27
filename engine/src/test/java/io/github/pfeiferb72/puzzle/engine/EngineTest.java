@@ -10,7 +10,10 @@ import org.junit.Test;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.core.Size;
+import org.opencv.imgproc.Imgproc;
 
 import java.util.Arrays;
 import java.util.List;
@@ -175,6 +178,48 @@ public class EngineTest {
         Piece piece = PieceSegmenter.segment(shot);
         assertNotNull(piece);
         assertTrue(Core.mean(piece.bgr, piece.mask).val[1] < 40);
+    }
+
+    @Test
+    public void takesTheMiddleOfManyPieces() {
+        Mat blue = TestPictures.table(150, 90, 25);
+        Mat photo = new Mat(2100, 2100, CvType.CV_8UC3);
+        for (int i = 0; i < 9; i++) {
+            Mat shot = puzzle.photographPiece(2 + i % 3 * 3, 11 + i / 3 * 2, 25 + 40 * i, blue, 4);
+            int half = (int) (0.3 * Math.min(shot.cols(), shot.rows()));
+            Rect box = new Rect(shot.cols() / 2 - half, shot.rows() / 2 - half, 2 * half,
+                    2 * half);
+            Mat tile = new Mat();
+            Imgproc.resize(shot.submat(box), tile, new Size(700, 700));
+            tile.copyTo(photo.submat(new Rect(i % 3 * 700, i / 3 * 700, 700, 700)));
+        }
+        Piece piece = PieceSegmenter.segment(photo);
+        assertNotNull(piece);
+        List<Match> matches = new PieceLocator(reference).locate(piece, null, 3);
+        assertEquals(0, rank(matches, 5, 13, 185));
+    }
+
+    @Test
+    public void ignoresLoosePiecesInsideTheFrame() {
+        boolean[][] laid = new boolean[puzzle.rows][puzzle.columns];
+        for (int r = 0; r < puzzle.rows; r++) {
+            for (int c = 0; c < puzzle.columns; c++) {
+                laid[r][c] = c < 4;
+            }
+        }
+        Mat photo = puzzle.photographProgress(laid, TestPictures.table(95, 95, 95), 5);
+        Progress clean = ProgressAnalyzer.analyze(photo, reference);
+        assertNotNull(clean);
+        // Eine lose Gruppe aus der Blumenwiese liegt im leeren Feld, wo Himmel hingehört.
+        double[] from = clean.toPhoto(reference.width * 0.02, reference.height * 0.75);
+        double[] to = clean.toPhoto(reference.width * 0.65, reference.height * 0.1);
+        int size = photo.cols() / 10;
+        photo.submat(new Rect((int) from[0], (int) from[1], size, size)).clone()
+                .copyTo(photo.submat(new Rect((int) to[0], (int) to[1], size, size)));
+        Progress progress = ProgressAnalyzer.analyze(photo, reference);
+        assertNotNull(progress);
+        assertTrue(progress.filledAt(0.15, 0.5) > 0.7);
+        assertTrue("lose Gruppe zählt als belegt", progress.filledAt(0.69, 0.16) < 0.3);
     }
 
     @Test

@@ -37,6 +37,8 @@ public final class PieceLocator {
     static final double MAX_SKEW = 6;
     /** So weit weicht die Teilgröße im Foto von der Zellengröße ab (logarithmisch). */
     static final double MAX_SCALE_ERROR = 0.17;
+    /** Einfarbige Teile passen in jeder Größe irgendwohin; die richtige ist wahrscheinlicher. */
+    static final double SCALE_PENALTY = 1.5;
     private static final int[] KEEP = {200, 14, 14};
     /** So viele bleiben nach dem Vorsortieren. */
     private static final int KEEP_CHECKED = 80;
@@ -217,7 +219,12 @@ public final class PieceLocator {
         }
 
         boolean allowsScale(double scale) {
-            return Math.abs(Math.log(scale / cellScale)) < MAX_SCALE_ERROR;
+            return Math.abs(scaleError(scale)) < MAX_SCALE_ERROR;
+        }
+
+        /** Logarithmische Abweichung von der Größe, die eine Zelle füllt. */
+        double scaleError(double scale) {
+            return Math.log(scale / cellScale);
         }
 
         double skew(double angle) {

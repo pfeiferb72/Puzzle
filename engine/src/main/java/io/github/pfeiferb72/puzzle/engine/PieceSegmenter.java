@@ -19,7 +19,8 @@ import java.util.List;
  * Trennt ein einzelnes Puzzleteil vom Untergrund.
  *
  * <p>Der Bildrand gilt als Untergrund. Daraus entsteht ein kleines Farbmodell; was davon deutlich
- * abweicht, ist Kandidat für das Teil. GrabCut zieht anschließend die Kante nach.
+ * abweicht, ist Kandidat für das Teil. GrabCut zieht anschließend die Kante nach. Kommt dabei
+ * nichts heraus, das klar nach einem Teil aussieht, räumt {@link PieceIsolator} Nachbarteile weg.
  */
 public final class PieceSegmenter {
 
@@ -30,21 +31,86 @@ public final class PieceSegmenter {
     /** Weiter von der Farbe des Untergrunds entfernt ist es ein Muster des Teils. */
     private static final double MAX_SHADOW_ERROR = 22;
 
+    /** Ab dieser Güte lohnt die Suche zwischen Nachbarteilen nicht. */
+    private static final double CLEARLY_A_PIECE = 0.55;
+
     private PieceSegmenter() {
     }
 
     /**
-     * @param photo BGR-Foto mit genau einem Teil auf möglichst ruhigem Untergrund
+     * @param photo BGR-Foto auf möglichst ruhigem Untergrund; liegen mehrere Teile darauf, zählt
+     *              das mittlere
      * @return das Teil oder {@code null}, wenn keines erkennbar ist
      */
     public static Piece segment(Mat photo) {
+        Piece alone = cutOut(photo, null);
+        double first = alone == null ? 0 : quality(alone.mask);
+        if (first >= CLEARLY_A_PIECE) {
+            return alone;
+        }
+        PieceIsolator.Isolated cleared = PieceIsolator.isolate(photo);
+        if (cleared == null) {
+            return alone;
+        }
+        Piece among = cutOut(cleared.photo, cleared.mask);
+        double part = alone == null || among == null ? 1
+                : areaIn(alone, photo) / areaIn(among, cleared.photo);
+        cleared.release();
+        double second = among == null ? 0 : quality(among.mask);
+        // Ein deutlich kleineres Stück ist meist nur ein auffälliger Teil des Musters.
+        if (second * (part < 0.8 ? 2 : 1) > 1.15 * first) {
+            if (alone != null) {
+                alone.release();
+            }
+            return among;
+        }
+        if (among != null) {
+            among.release();
+        }
+        return alone;
+    }
+
+    /** Fläche in Pixeln des Fotos, aus dem das Teil ausgeschnitten wurde. */
+    private static double areaIn(Piece piece, Mat photo) {
+        double shrink = Math.min(1, (double) OUTPUT_SIZE / Math.max(photo.cols(), photo.rows()));
+        return piece.area / (shrink * shrink);
+    }
+
+    /** Wie sehr die Maske einem ganzen Teil gleicht. */
+    static double quality(Mat mask) {
+        MatOfPoint contour = bestContour(mask);
+        if (contour == null) {
+            return 0;
+        }
+        double area = Imgproc.contourArea(contour);
+        // Der Bildrand ist auch gerade, gehört aber nicht zum Teil.
+        List<Point> outline = contour.toList();
+        contour.release();
+        int cut = 0;
+        for (Point p : outline) {
+            if (p.x < 2 || p.y < 2 || p.x > mask.cols() - 3 || p.y > mask.rows() - 3) {
+                cut++;
+            }
+        }
+        double whole = Math.max(0, 1 - 4.0 * cut / outline.size());
+        return whole * PieceShape.straightness(outline, area);
+    }
+
+    private static Piece cutOut(Mat photo, Mat known) {
         try (Scope scope = new Scope()) {
             Mat image = scope.add(Images.limitSize(photo, OUTPUT_SIZE));
             Mat small = scope.add(Images.limitSize(image, WORK_SIZE));
 
-            Mat mask = coarseMask(small);
-            if (mask == null) {
-                return null;
+            Mat mask;
+            if (known == null) {
+                mask = coarseMask(small);
+                if (mask == null) {
+                    return null;
+                }
+            } else {
+                mask = new Mat();
+                Imgproc.resize(known, mask, small.size(), 0, 0, Imgproc.INTER_AREA);
+                Imgproc.threshold(mask, mask, 127, 255, Imgproc.THRESH_BINARY);
             }
             scope.add(mask);
             Mat refined = scope.add(grabCut(small, mask));
@@ -292,13 +358,13 @@ public final class PieceSegmenter {
         return masks[masks.length - 1];
     }
 
-    private static Mat disc(double radius) {
+    static Mat disc(double radius) {
         int r = Math.max(1, (int) Math.round(radius));
         return Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(2 * r + 1, 2 * r + 1));
     }
 
     /** Führt die Farben aus der Maske weich über das ganze Bild fort. */
-    private static Mat spread(Mat image, Mat mask, double sigma) {
+    static Mat spread(Mat image, Mat mask, double sigma) {
         try (Scope scope = new Scope()) {
             // Weiches Ergebnis, ein Viertel der Auflösung genügt.
             Size size = new Size(Math.max(1, image.cols() / 4), Math.max(1, image.rows() / 4));
@@ -353,7 +419,7 @@ public final class PieceSegmenter {
     }
 
     /** Größte kompakte Fläche, mit Vorliebe für die Bildmitte. */
-    private static MatOfPoint bestContour(Mat mask) {
+    static MatOfPoint bestContour(Mat mask) {
         try (Scope scope = new Scope()) {
             List<MatOfPoint> contours = new ArrayList<>();
             Imgproc.findContours(mask, contours, scope.mat(), Imgproc.RETR_EXTERNAL,
@@ -392,7 +458,7 @@ public final class PieceSegmenter {
         }
     }
 
-    private static Rect grow(Rect r, int by, Size limit) {
+    static Rect grow(Rect r, int by, Size limit) {
         int x0 = Math.max(0, r.x - by);
         int y0 = Math.max(0, r.y - by);
         int x1 = Math.min((int) limit.width, r.x + r.width + by);
