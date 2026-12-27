@@ -8,6 +8,7 @@ import org.opencv.core.MatOfInt;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
+import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
 import org.opencv.imgcodecs.Imgcodecs;
@@ -154,6 +155,22 @@ public final class SyntheticPuzzle {
         Imgproc.polylines(photo, Collections.singletonList(polygon), true,
                 new Scalar(150, 165, 175), 3, Imgproc.LINE_AA);
         return develop(photo, random);
+    }
+
+    /** Neun Teile in drei Reihen auf einem Foto; Teil i liegt auf Feld i, zeilenweise gezählt. */
+    public Mat photographMany(int[][] cells, Mat table, long seed) {
+        int size = 700;
+        Mat photo = new Mat(3 * size, 3 * size, CvType.CV_8UC3);
+        for (int i = 0; i < 9; i++) {
+            Mat shot = photographPiece(cells[i][0], cells[i][1], 25 + 40 * i, table, seed);
+            int half = (int) (0.3 * Math.min(shot.cols(), shot.rows()));
+            Rect box = new Rect(shot.cols() / 2 - half, shot.rows() / 2 - half, 2 * half,
+                    2 * half);
+            Mat tile = new Mat();
+            Imgproc.resize(shot.submat(box), tile, new Size(size, size));
+            tile.copyTo(photo.submat(new Rect(i % 3 * size, i / 3 * size, size, size)));
+        }
+        return photo;
     }
 
     /** Foto des teilweise gelegten Puzzles auf dem Tisch. */

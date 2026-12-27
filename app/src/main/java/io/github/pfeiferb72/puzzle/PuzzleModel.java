@@ -16,14 +16,15 @@ import org.opencv.android.OpenCVLoader;
 import org.opencv.android.Utils;
 import org.opencv.core.Core;
 import org.opencv.core.Mat;
+import org.opencv.core.Point;
 import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import io.github.pfeiferb72.puzzle.engine.Match;
+import io.github.pfeiferb72.puzzle.engine.PhotoPieces;
 import io.github.pfeiferb72.puzzle.engine.Piece;
 import io.github.pfeiferb72.puzzle.engine.PieceLocator;
 import io.github.pfeiferb72.puzzle.engine.PieceShape;
-import io.github.pfeiferb72.puzzle.engine.PieceSegmenter;
 import io.github.pfeiferb72.puzzle.engine.Progress;
 import io.github.pfeiferb72.puzzle.engine.ProgressAnalyzer;
 import io.github.pfeiferb72.puzzle.engine.Reference;
@@ -47,7 +48,8 @@ public final class PuzzleModel extends AndroidViewModel {
     private static final String TAG = "Puzzle";
     /** So viele Schaltflächen hat die Oberfläche. */
     private static final int MAX_SUGGESTIONS = 3;
-    private static final int PIECE_SIZE = 2000;
+    /** Groß genug, dass auch eines von zwanzig Teilen noch scharf ist. */
+    private static final int PIECE_SIZE = 2600;
     private static final int PROGRESS_SIZE = 2600;
     static final int PICTURE_SIZE = 3600;
 
@@ -71,6 +73,11 @@ public final class PuzzleModel extends AndroidViewModel {
         int filledPercent;
         Bitmap piece;
         PieceShape.Kind kind = PieceShape.Kind.UNKNOWN;
+        /** Letztes Foto mit Teilen und die Umrisse darin: x0, y0, x1, y1, … */
+        Bitmap piecesPhoto;
+        List<float[]> choices = Collections.emptyList();
+        /** Es soll eines der Teile angetippt werden. */
+        boolean choosing;
         List<Suggestion> suggestions = Collections.emptyList();
         int columns;
         int rows;
@@ -85,6 +92,9 @@ public final class PuzzleModel extends AndroidViewModel {
             s.filledPercent = filledPercent;
             s.piece = piece;
             s.kind = kind;
+            s.piecesPhoto = piecesPhoto;
+            s.choices = choices;
+            s.choosing = choosing;
             s.suggestions = suggestions;
             s.columns = columns;
             s.rows = rows;
@@ -129,6 +139,7 @@ public final class PuzzleModel extends AndroidViewModel {
     private Reference reference;
     private Progress progress;
     private Piece piece;
+    private PhotoPieces pieces;
 
     public PuzzleModel(@NonNull Application application) {
         super(application);
@@ -151,6 +162,7 @@ public final class PuzzleModel extends AndroidViewModel {
                 throw new IOException("OpenCV fehlt");
             }
             dropPiece();
+            dropPiecesPhoto();
             dropProgress();
             reference = null;
             state = new State();
@@ -187,20 +199,81 @@ public final class PuzzleModel extends AndroidViewModel {
                 return;
             }
             dropPiece();
+            dropPiecesPhoto();
             publish(R.string.busy_piece);
             Bitmap photo = load(uri, PIECE_SIZE);
             Mat bgr = ImageFiles.toBgr(photo);
-            photo.recycle();
-            long start = SystemClock.elapsedRealtime();
-            piece = PieceSegmenter.segment(bgr);
-            Log.i(TAG, "Messwert: Freistellen " + (SystemClock.elapsedRealtime() - start) + " ms");
-            bgr.release();
+            try {
+                long start = SystemClock.elapsedRealtime();
+                pieces = PhotoPieces.find(bgr);
+                Log.i(TAG, "Messwert: Teile finden " + (SystemClock.elapsedRealtime() - start)
+                        + " ms, " + pieces.size() + " Teile");
+                state.piecesPhoto = photo;
+                start = SystemClock.elapsedRealtime();
+                piece = pieces.single(bgr);
+                Log.i(TAG, "Messwert: Freistellen " + (SystemClock.elapsedRealtime() - start)
+                        + " ms");
+            } finally {
+                bgr.release();
+            }
+            if (piece == null && pieces.size() > 1) {
+                state.choices = outlines(pieces);
+                state.choosing = true;
+                return;
+            }
             if (piece == null) {
                 messages.postValue(new Message(R.string.error_no_piece, true));
                 return;
             }
             locate();
         });
+    }
+
+    /** Sucht den Platz des Teils, das an dieser Stelle im letzten Foto liegt (Fotopixel). */
+    void choosePiece(float x, float y) {
+        submit(R.string.busy_piece, R.string.error_search, () -> {
+            if (reference == null || pieces == null || !state.choosing) {
+                return;
+            }
+            Mat bgr = ImageFiles.toBgr(state.piecesPhoto);
+            Piece chosen;
+            try {
+                int index = pieces.at(x, y);
+                chosen = index >= 0 ? pieces.cut(bgr, index) : pieces.cutAt(bgr, x, y);
+            } finally {
+                bgr.release();
+            }
+            if (chosen == null) {
+                messages.postValue(new Message(R.string.error_no_piece_here, false));
+                return;
+            }
+            dropPiece();
+            piece = chosen;
+            locate();
+            state.choosing = false;
+        });
+    }
+
+    /** Zeigt das letzte Foto wieder, um ein anderes Teil auszuwählen, oder das Ergebnis. */
+    void setChoosing(boolean choosing) {
+        worker.execute(() -> {
+            state.choosing = choosing && state.piecesPhoto != null;
+            publish(0);
+        });
+    }
+
+    private static List<float[]> outlines(PhotoPieces pieces) {
+        List<float[]> result = new ArrayList<>();
+        for (int i = 0; i < pieces.size(); i++) {
+            List<Point> outline = pieces.outline(i);
+            float[] values = new float[2 * outline.size()];
+            for (int k = 0; k < outline.size(); k++) {
+                values[2 * k] = (float) outline.get(k).x;
+                values[2 * k + 1] = (float) outline.get(k).y;
+            }
+            result.add(values);
+        }
+        return result;
     }
 
     void setProgress(Uri uri) {
@@ -305,6 +378,16 @@ public final class PuzzleModel extends AndroidViewModel {
         state.suggestions = Collections.emptyList();
     }
 
+    private void dropPiecesPhoto() {
+        if (pieces != null) {
+            pieces.release();
+            pieces = null;
+        }
+        state.piecesPhoto = null;
+        state.choices = Collections.emptyList();
+        state.choosing = false;
+    }
+
     private void dropProgress() {
         if (progress != null) {
             progress.release();
@@ -337,6 +420,7 @@ public final class PuzzleModel extends AndroidViewModel {
     protected void onCleared() {
         worker.execute(() -> {
             dropPiece();
+            dropPiecesPhoto();
             dropProgress();
         });
         worker.shutdown();

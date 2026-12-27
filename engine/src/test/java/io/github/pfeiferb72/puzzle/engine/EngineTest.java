@@ -12,13 +12,14 @@ import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
-import org.opencv.core.Size;
-import org.opencv.imgproc.Imgproc;
 
 import java.util.Arrays;
 import java.util.List;
 
 public class EngineTest {
+
+    private static final int[][] MANY = {{2, 11}, {5, 11}, {8, 11}, {2, 13}, {5, 13}, {8, 13},
+            {2, 15}, {5, 15}, {8, 15}};
 
     private static SyntheticPuzzle puzzle;
     private static Reference reference;
@@ -182,21 +183,33 @@ public class EngineTest {
 
     @Test
     public void takesTheMiddleOfManyPieces() {
-        Mat blue = TestPictures.table(150, 90, 25);
-        Mat photo = new Mat(2100, 2100, CvType.CV_8UC3);
-        for (int i = 0; i < 9; i++) {
-            Mat shot = puzzle.photographPiece(2 + i % 3 * 3, 11 + i / 3 * 2, 25 + 40 * i, blue, 4);
-            int half = (int) (0.3 * Math.min(shot.cols(), shot.rows()));
-            Rect box = new Rect(shot.cols() / 2 - half, shot.rows() / 2 - half, 2 * half,
-                    2 * half);
-            Mat tile = new Mat();
-            Imgproc.resize(shot.submat(box), tile, new Size(700, 700));
-            tile.copyTo(photo.submat(new Rect(i % 3 * 700, i / 3 * 700, 700, 700)));
-        }
+        Mat photo = puzzle.photographMany(MANY, TestPictures.table(150, 90, 25), 4);
         Piece piece = PieceSegmenter.segment(photo);
         assertNotNull(piece);
         List<Match> matches = new PieceLocator(reference).locate(piece, null, 3);
         assertEquals(0, rank(matches, 5, 13, 185));
+    }
+
+    @Test
+    public void findsAllPiecesInAPhoto() {
+        Mat photo = puzzle.photographMany(MANY, TestPictures.table(150, 90, 25), 4);
+        PhotoPieces pieces = PhotoPieces.find(photo);
+        // Die rechte Spalte ragt über den Bildrand und fehlt deshalb.
+        assertTrue("nur " + pieces.size(), pieces.size() >= 5 && pieces.size() <= 9);
+        assertEquals(-1, pieces.at(20, 20));
+        PieceLocator locator = new PieceLocator(reference);
+        for (int i : new int[]{3, 4}) {
+            double x = i % 3 * 700 + 400;
+            double y = i / 3 * 700 + 400;
+            int index = pieces.at(x, y);
+            assertTrue("Teil " + i + " fehlt", index >= 0);
+            assertEquals("Teil " + i, 0, rank(locator.locate(pieces.cut(photo, index), null, 3),
+                    MANY[i][0], MANY[i][1], 25 + 40 * i));
+            assertEquals("Teil " + i + " angetippt", 0,
+                    rank(locator.locate(pieces.cutAt(photo, x, y), null, 3),
+                            MANY[i][0], MANY[i][1], 25 + 40 * i));
+        }
+        pieces.release();
     }
 
     @Test

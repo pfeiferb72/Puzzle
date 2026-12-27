@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -129,6 +130,65 @@ public class AppTest {
             assertEquals(aligned.suggestions, again.suggestions);
             screenshot("5-nach-neustart-der-ansicht");
         }
+    }
+
+    @Test
+    public void choosesOneOfManyPieces() throws Exception {
+        SyntheticPuzzle puzzle = new SyntheticPuzzle(TestPictures.village(2400, 1600, 4), 25, 20, 9);
+        ImageFiles.saveJpeg(bitmap(puzzle.boxPicture(1800, 2)), store.picture());
+        store.setPieces(500);
+        int[][] cells = {{2, 11}, {5, 11}, {8, 11}, {2, 13}, {5, 13}, {8, 13}, {2, 15}, {5, 15},
+                {8, 15}};
+        File many = ImageFiles.cameraFile(context, "test-viele");
+        ImageFiles.saveJpeg(bitmap(puzzle.photographMany(cells,
+                TestPictures.table(150, 90, 25), 4)), many);
+
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            await(app, s -> s.picture != null && s.busy == 0, 60);
+            app.onActivity(a -> model(a).findPiece(Uri.fromFile(many)));
+            PuzzleModel.State choice = await(app, s -> s.choosing && s.busy == 0, 120);
+            assertTrue("nur " + choice.choices.size(), choice.choices.size() >= 5);
+            checkLayout(app);
+            app.onActivity(a -> assertEquals(View.GONE,
+                    a.findViewById(R.id.result).getVisibility()));
+            screenshot("7-teil-waehlen");
+
+            // In der Mitte des Fotos und der Ansicht liegt Teil 4.
+            app.onActivity(a -> tapMiddle(a.findViewById(R.id.puzzle)));
+            PuzzleModel.State found = await(app,
+                    s -> !s.choosing && !s.suggestions.isEmpty() && s.busy == 0, 120);
+            Match best = found.suggestions.get(0).match;
+            assertEquals(5.5, best.x * puzzle.columns, 0.6);
+            assertEquals(13.5, best.y * puzzle.rows, 0.6);
+            checkLayout(app);
+            screenshot("8-gewaehltes-teil");
+
+            app.onActivity(a -> {
+                TextView other = a.findViewById(R.id.take_progress);
+                assertEquals(a.getString(R.string.choose_other), other.getText().toString());
+                other.performClick();
+            });
+            await(app, s -> s.choosing && s.busy == 0, 20);
+            checkLayout(app);
+            app.onActivity(a -> a.getOnBackPressedDispatcher().onBackPressed());
+            PuzzleModel.State back = await(app, s -> !s.choosing && s.busy == 0, 20);
+            assertEquals(found.suggestions, back.suggestions);
+            checkLayout(app);
+            app.onActivity(a -> assertEquals(View.VISIBLE,
+                    a.findViewById(R.id.result).getVisibility()));
+        }
+    }
+
+    private static void tapMiddle(View view) {
+        long now = SystemClock.uptimeMillis();
+        float x = view.getWidth() / 2f;
+        float y = view.getHeight() / 2f;
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+        MotionEvent up = MotionEvent.obtain(now, now + 40, MotionEvent.ACTION_UP, x, y, 0);
+        view.dispatchTouchEvent(down);
+        view.dispatchTouchEvent(up);
+        down.recycle();
+        up.recycle();
     }
 
     @Test

@@ -10,8 +10,11 @@
     <string name="photograph_piece">Teil fotografieren</string>
     <string name="photograph_progress">Stand fotografieren</string>
     <string name="update_progress">Stand erneuern</string>
-    <string name="hint_start">Leg ein Teil auf einen einfarbigen Untergrund und fotografiere es von oben. Liegen mehrere im Bild, zählt das mittlere.</string>
+    <string name="hint_start">Leg ein Teil auf einen einfarbigen Untergrund und fotografiere es von oben. Du kannst auch mehrere auf einmal fotografieren.</string>
     <string name="hint_progress">%1$d %% gelegt. Die App sucht in den Lücken und vergleicht Nasen und Löcher.</string>
+
+    <string name="hint_choose">Tippe auf das Teil, dessen Platz du suchst.</string>
+    <string name="choose_other">Anderes Teil wählen</string>
 
     <string name="tab_picture">Vorlage</string>
     <string name="tab_progress">Mein Puzzle</string>
@@ -41,10 +44,13 @@
     <string name="turn_half">Um 180° drehen</string>
     <string name="low_certainty_tip">Einfarbige Teile passen an viele Stellen. Vergleiche die Vorschläge.</string>
     <string name="piece_image">Dein Teil, richtig gedreht</string>
+    <string name="pieces_image">Dein Foto mit den erkannten Teilen zum Antippen</string>
     <string name="puzzle_image">Bild des Puzzles mit markiertem Platz</string>
 
     <string name="menu_piece_gallery">Teil aus Galerie</string>
+    <string name="menu_piece_choose">Anderes Teil im Foto wählen</string>
     <string name="menu_piece_crop">Teil von Hand zuschneiden</string>
+    <string name="menu_progress_camera">Stand fotografieren</string>
     <string name="menu_progress_gallery">Stand aus Galerie</string>
     <string name="menu_progress_remove">Stand entfernen</string>
     <string name="menu_count">Teilezahl ändern</string>
@@ -52,6 +58,7 @@
     <string name="menu_new_camera">Neues Puzzle: Karton fotografieren</string>
 
     <string name="error_no_piece">Kein Teil erkannt. Leg es allein auf einen einfarbigen Untergrund, der sich von den Farben des Teils abhebt.</string>
+    <string name="error_no_piece_here">An dieser Stelle ist kein ganzes Teil erkennbar. Tippe mitten auf ein Teil.</string>
     <string name="error_no_progress">Das Foto passt nicht zur Vorlage. Fotografiere das Puzzle möglichst ganz und von oben. Ist erst wenig gelegt, klappt es oft noch nicht.</string>
     <string name="error_load">Das Bild lässt sich nicht öffnen.</string>
     <string name="error_save">Das Bild konnte nicht gespeichert werden. Ist noch Speicher frei?</string>

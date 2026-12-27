@@ -3,7 +3,7 @@
 Android-App (Java), die zeigt, wo ein Puzzleteil hingehört.
 
 1. **Puzzlebild laden**: aus der Galerie oder den Karton fotografieren, Ecken zurechtziehen, Teilezahl angeben.
-2. **Teil fotografieren**: einzeln, von oben, auf einfarbigem Untergrund.
+2. **Teil fotografieren**: von oben, auf einfarbigem Untergrund. Liegen mehrere Teile im Bild, umrandet die App sie, und du tippst eines an. Danach kannst du aus demselben Foto das nächste wählen.
 3. Die App markiert den Platz, nennt Reihe und Spalte und sagt, ob du das Teil um eine Viertel- oder halbe Drehung wenden musst. Rand- und Eckteile erkennt sie an den geraden Seiten und sucht sie nur am passenden Rand.
 4. Optional **Stand fotografieren**: Dann erscheint der Platz auch im Foto deines halb fertigen Puzzles, die App schließt belegte Flächen aus und vergleicht Nasen und Löcher des Teils mit den Lücken. Je mehr Nachbarteile schon liegen, desto mehr bringt das.
 
@@ -49,6 +49,7 @@ So sucht die App:
 - `PieceSegmenter` lernt die Farben des Untergrunds am Bildrand und stellt das Teil mit GrabCut frei.
 - Danach schneidet er Schatten ab, die neben dunklen Teilen gern mit ausgeschnitten werden. Weil Schatten auf Holz und braune Muster gleich aussehen, schneidet er verschieden streng und nimmt den Umriss mit den geradesten Seiten.
 - `PieceIsolator` hilft, wenn mehrere Teile im Foto liegen: Es probiert jede häufige Farbe als Untergrund, trennt sich berührende Teile und behält das mittlere.
+- `PhotoPieces` sucht alle Teile in einem Foto, damit man in der App eines antippen kann. Übersehene Teile lassen sich trotzdem antippen, dann schneidet es rund um diese Stelle aus.
 - `PieceShape` liest aus dem Umriss die Achsen des Teils und seine geraden Seiten. Ein Teil wird nur so eingebaut, dass seine Kanten parallel zum Bildrand liegen; es gibt also genau vier Drehungen.
 - `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in diesen vier Drehungen und 3 Größen rund um die, bei der das Viereck des Teils eine Zelle füllt. Eine gerade Seite muss am passenden Rand liegen, eine Seite mit Nase oder Loch nicht am Rand (`BorderRule`). Die besten Treffer rechnet es in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
 - `Slope` gleicht Licht von der Seite aus, das einfarbige Teile an einem Ende heller macht.

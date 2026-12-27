@@ -14,6 +14,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -88,7 +89,16 @@ public final class MainActivity extends AppCompatActivity {
         model = new ViewModelProvider(this).get(PuzzleModel.class);
         model.state().observe(this, this::render);
         model.messages().observe(this, this::showMessage);
+        getOnBackPressedDispatcher().addCallback(this, backToResult);
     }
+
+    /** Zurück aus der Auswahl führt zum letzten Ergebnis. */
+    private final OnBackPressedCallback backToResult = new OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackPressed() {
+            model.setChoosing(false);
+        }
+    };
 
     private void registerLaunchers() {
         crop = registerForActivityResult(new CropActivity.Contract(), saved -> {
@@ -167,7 +177,20 @@ public final class MainActivity extends AppCompatActivity {
             lastPiece = null;
             takePhoto(cameraPiece, PIECE);
         });
-        takeProgress.setOnClickListener(v -> takePhoto(cameraProgress, PROGRESS));
+        takeProgress.setOnClickListener(v -> {
+            if (leftButton() == R.string.choose_other) {
+                model.setChoosing(true);
+            } else if (leftButton() == R.string.back) {
+                model.setChoosing(false);
+            } else {
+                takePhoto(cameraProgress, PROGRESS);
+            }
+        });
+        puzzle.setOnPick((x, y) -> {
+            if (state.choosing && state.busy == 0) {
+                model.choosePiece(x, y);
+            }
+        });
         suggestions.addOnButtonCheckedListener((group, id, checked) -> {
             for (int i = 0; checked && i < SUGGESTION_BUTTONS.length; i++) {
                 if (SUGGESTION_BUTTONS[i] == id) {
@@ -190,6 +213,10 @@ public final class MainActivity extends AppCompatActivity {
             pick(galleryPiece);
         } else if (id == R.id.menu_piece_crop) {
             cropPiece();
+        } else if (id == R.id.menu_piece_choose) {
+            model.setChoosing(true);
+        } else if (id == R.id.menu_progress_camera) {
+            takePhoto(cameraProgress, PROGRESS);
         } else if (id == R.id.menu_progress_gallery) {
             pick(galleryProgress);
         } else if (id == R.id.menu_progress_remove) {
@@ -264,6 +291,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void render(PuzzleModel.State next) {
+        boolean chose = state.choosing;
         state = next;
         boolean hasPuzzle = next.picture != null;
         boolean busy = next.busy != 0;
@@ -276,8 +304,10 @@ public final class MainActivity extends AppCompatActivity {
         busyBar.setVisibility(busy ? View.VISIBLE : View.INVISIBLE);
         takePiece.setEnabled(!busy);
         takeProgress.setEnabled(!busy);
-        takeProgress.setText(next.progressPhoto == null ? R.string.photograph_progress
-                : R.string.update_progress);
+        takeProgress.setText(leftButton());
+        menu.findItem(R.id.menu_piece_choose)
+                .setVisible(hasPuzzle && next.piecesPhoto != null && !next.choosing);
+        backToResult.setEnabled(next.choosing && !next.suggestions.isEmpty());
 
         // Nach dem Drehen des Handys kommt derselbe Stand erneut; dann gilt die alte Auswahl.
         if (next.suggestions != model.seen) {
@@ -295,12 +325,16 @@ public final class MainActivity extends AppCompatActivity {
             shown = next.suggestions;
             showSuggestionButtons();
         }
-        viewSwitch.setVisibility(next.progressPhoto == null ? View.GONE : View.VISIBLE);
+        viewSwitch.setVisibility(next.progressPhoto == null || next.choosing ? View.GONE
+                : View.VISIBLE);
         viewSwitch.check(model.showProgress ? R.id.show_progress : R.id.show_picture);
 
         renderPicture();
         renderResult();
-        if (fresh) {
+        if (next.choosing) {
+            return;
+        }
+        if (fresh || chose) {
             if (shown.isEmpty()) {
                 puzzle.showAll();
             } else {
@@ -309,7 +343,27 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** Der linke Knopf bietet an, was gerade am ehesten als Nächstes kommt. */
+    @StringRes
+    private int leftButton() {
+        if (state.choosing && !state.suggestions.isEmpty()) {
+            return R.string.back;
+        }
+        if (!state.choosing && state.choices.size() > 1) {
+            return R.string.choose_other;
+        }
+        return state.progressPhoto == null ? R.string.photograph_progress
+                : R.string.update_progress;
+    }
+
     private void renderPicture() {
+        puzzle.setContentDescription(getString(state.choosing ? R.string.pieces_image
+                : R.string.puzzle_image));
+        if (state.choosing) {
+            puzzle.setPicture(state.piecesPhoto);
+            puzzle.setChoices(state.choices);
+            return;
+        }
         puzzle.setPicture(model.showProgress ? state.progressPhoto : state.picture);
         List<float[]> outlines = new ArrayList<>();
         for (PuzzleModel.Suggestion s : shown) {
@@ -341,11 +395,13 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void renderResult() {
-        boolean found = model.selected < shown.size();
+        boolean found = model.selected < shown.size() && !state.choosing;
         result.setVisibility(found ? View.VISIBLE : View.GONE);
         boolean unsure = found && shown.get(0).match.confidence < 0.45;
         if (state.busy != 0) {
             hint.setText(state.busy);
+        } else if (state.choosing) {
+            hint.setText(R.string.hint_choose);
         } else if (unsure) {
             hint.setText(R.string.low_certainty_tip);
         } else if (state.progressPhoto != null) {

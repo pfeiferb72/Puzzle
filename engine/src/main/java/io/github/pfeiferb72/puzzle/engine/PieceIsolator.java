@@ -30,7 +30,7 @@ final class PieceIsolator {
     private static final int WORK_SIZE = 640;
     private static final int COLORS = 7;
     /** So weit darf eine Farbe vom beleuchteten oder beschatteten Untergrund abweichen. */
-    private static final double[] TOLERANCES = {20, 32};
+    static final double[] TOLERANCES = {20, 32};
     /** Abstand, um den sich berührende Teile zum Trennen schrumpfen, als Anteil des Bilds. */
     private static final double[] SHRINK = {0.022, 0.012, 0.004, 0.034};
 
@@ -64,18 +64,28 @@ final class PieceIsolator {
             }
             scope.add(found.piece);
             scope.add(found.background);
+            return clear(photo, small, found.piece, found.background);
+        }
+    }
 
-            double side = Math.sqrt(Core.countNonZero(found.piece));
-            Rect box = PieceSegmenter.grow(Imgproc.boundingRect(found.piece),
+    /**
+     * @param small      verkleinertes Foto
+     * @param piece      Maske des Teils darin
+     * @param background Maske des Untergrunds darin
+     */
+    static Isolated clear(Mat photo, Mat small, Mat piece, Mat background) {
+        try (Scope scope = new Scope()) {
+            double side = Math.sqrt(Core.countNonZero(piece));
+            Rect box = PieceSegmenter.grow(Imgproc.boundingRect(piece),
                     (int) (0.3 * side), small.size());
             // Alles außer dem Teil und seinem Rand bekommt die Farbe des Untergrunds ringsum.
             Mat table = scope.add(PieceSegmenter.spread(scope.add(toFloat(small)),
-                    found.background, 0.3 * side));
+                    background, 0.3 * side));
             table.convertTo(table, CvType.CV_8UC3);
             Mat near = scope.mat();
-            Imgproc.dilate(found.piece, near, scope.add(PieceSegmenter.disc(0.04 * side)));
+            Imgproc.dilate(piece, near, scope.add(PieceSegmenter.disc(0.04 * side)));
             Mat others = scope.mat();
-            Core.bitwise_or(near, found.background, others);
+            Core.bitwise_or(near, background, others);
             Core.bitwise_not(others, others);
             Imgproc.dilate(others, others, scope.add(PieceSegmenter.disc(0.05 * side)));
             others.setTo(new Scalar(0), near);
@@ -95,12 +105,12 @@ final class PieceIsolator {
             // Rundum Untergrund, auch wenn das Teil nahe am Bildrand liegt.
             int frame = Math.max(4, large.width / 12);
             Mat framed = new Mat();
-            Scalar color = Core.mean(small, found.background);
+            Scalar color = Core.mean(small, background);
             Core.copyMakeBorder(result, framed, frame, frame, frame, frame,
                     Core.BORDER_CONSTANT, color);
             result.release();
             Mat mask = scope.mat();
-            Imgproc.resize(scope.add(found.piece.submat(box)), mask, large.size(), 0, 0,
+            Imgproc.resize(scope.add(piece.submat(box)), mask, large.size(), 0, 0,
                     Imgproc.INTER_LINEAR);
             Mat framedMask = new Mat();
             Core.copyMakeBorder(mask, framedMask, frame, frame, frame, frame,
@@ -147,7 +157,7 @@ final class PieceIsolator {
         }
     }
 
-    private static List<float[]> commonColors(Mat image) {
+    static List<float[]> commonColors(Mat image) {
         try (Scope scope = new Scope()) {
             Mat few = scope.mat();
             Imgproc.resize(image, few, new Size(160, 160), 0, 0, Imgproc.INTER_NEAREST);
@@ -169,7 +179,7 @@ final class PieceIsolator {
     }
 
     /** 255, wo die Farbe zum heller oder dunkler beleuchteten Untergrund passt. */
-    private static Mat background(float[] pixels, float[] color, double tolerance, Size size) {
+    static Mat background(float[] pixels, float[] color, double tolerance, Size size) {
         byte[] result = new byte[pixels.length / 3];
         double norm = color[0] * color[0] + color[1] * color[1] + color[2] * color[2] + 1;
         for (int i = 0; i < result.length; i++) {
@@ -231,7 +241,7 @@ final class PieceIsolator {
      * Anteil des Untergrunds in einem Ring mit etwas Abstand um das Teil. Direkt daneben liegt sein
      * Schatten; hält man ihn für den Untergrund, fällt es hier auf.
      */
-    private static double surrounded(Mat piece, Mat background) {
+    static double surrounded(Mat piece, Mat background) {
         try (Scope scope = new Scope()) {
             double side = Math.sqrt(Core.countNonZero(piece));
             Mat inner = scope.mat();
@@ -321,7 +331,7 @@ final class PieceIsolator {
         return distance;
     }
 
-    private static Mat toFloat(Mat bgr) {
+    static Mat toFloat(Mat bgr) {
         Mat result = new Mat();
         bgr.convertTo(result, CvType.CV_32FC3);
         return result;

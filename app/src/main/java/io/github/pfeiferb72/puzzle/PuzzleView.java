@@ -49,7 +49,15 @@ public final class PuzzleView extends View {
     private final ScaleGestureDetector scaleDetector;
     private final GestureDetector gestureDetector;
 
+    /** Meldet Antippen in Bildpixeln. */
+    interface OnPick {
+        void picked(float x, float y);
+    }
+
     private Bitmap bitmap;
+    /** Alle Umrisse stehen gleichberechtigt zur Wahl, keiner ist hervorgehoben. */
+    private boolean choosing;
+    private OnPick onPick;
     private int selected;
     private ValueAnimator animator;
 
@@ -105,6 +113,7 @@ public final class PuzzleView extends View {
 
                     @Override
                     public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+                        pick(e.getX(), e.getY());
                         return performClick();
                     }
                 });
@@ -121,8 +130,31 @@ public final class PuzzleView extends View {
         resetZoom();
     }
 
+    void setOnPick(OnPick listener) {
+        onPick = listener;
+    }
+
+    private void pick(float x, float y) {
+        Matrix back = new Matrix();
+        if (!choosing || onPick == null || bitmap == null || !matrix.invert(back)) {
+            return;
+        }
+        float[] at = {x, y};
+        back.mapPoints(at);
+        if (at[0] >= 0 && at[1] >= 0 && at[0] < bitmap.getWidth() && at[1] < bitmap.getHeight()) {
+            onPick.picked(at[0], at[1]);
+        }
+    }
+
+    /** Umrisse zum Antippen. */
+    void setChoices(List<float[]> outlines) {
+        setMarkers(outlines, 0);
+        choosing = true;
+    }
+
     /** @param outlines je Vorschlag x0, y0, x1, y1, … in Bildpixeln */
     void setMarkers(List<float[]> outlines, int selectedIndex) {
+        choosing = false;
         markers.clear();
         for (float[] outline : outlines) {
             Path path = new Path();
@@ -280,6 +312,12 @@ public final class PuzzleView extends View {
             return;
         }
         canvas.drawBitmap(bitmap, matrix, bitmapPaint);
+        if (choosing) {
+            for (Path marker : markers) {
+                drawMarker(canvas, marker, 2.5f * density);
+            }
+            return;
+        }
         if (selected >= markers.size()) {
             return;
         }

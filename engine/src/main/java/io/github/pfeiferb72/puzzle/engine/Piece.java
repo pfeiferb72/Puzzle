@@ -2,6 +2,7 @@ package io.github.pfeiferb72.puzzle.engine;
 
 import org.opencv.core.Mat;
 import org.opencv.core.Point;
+import org.opencv.core.Rect;
 
 import java.util.List;
 
@@ -19,6 +20,9 @@ public final class Piece {
 
     /** Fläche des Teils in Pixeln von {@link #bgr}. */
     public final double area;
+
+    /** Wo es im Foto liegt (Fotopixel), falls bekannt; sonst {@code null}. */
+    Rect place;
 
     /** Achsen und Art: Innen-, Rand- oder Eckteil. */
     public final PieceShape shape;

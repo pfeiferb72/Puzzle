@@ -52,7 +52,7 @@ public final class PieceSegmenter {
         if (cleared == null) {
             return alone;
         }
-        Piece among = cutOut(cleared.photo, cleared.mask);
+        Piece among = segment(cleared);
         double part = alone == null || among == null ? 1
                 : areaIn(alone, photo) / areaIn(among, cleared.photo);
         cleared.release();
@@ -70,10 +70,20 @@ public final class PieceSegmenter {
         return alone;
     }
 
+    /** Schneidet ein schon gefundenes und von Nachbarn befreites Teil genau aus. */
+    static Piece segment(PieceIsolator.Isolated cleared) {
+        return cutOut(cleared.photo, cleared.mask);
+    }
+
     /** Fläche in Pixeln des Fotos, aus dem das Teil ausgeschnitten wurde. */
     private static double areaIn(Piece piece, Mat photo) {
-        double shrink = Math.min(1, (double) OUTPUT_SIZE / Math.max(photo.cols(), photo.rows()));
+        double shrink = shrink(Math.max(photo.cols(), photo.rows()));
         return piece.area / (shrink * shrink);
+    }
+
+    /** So stark wird ein Foto dieser Länge vor dem Ausschneiden verkleinert. */
+    static double shrink(double length) {
+        return Math.min(1, OUTPUT_SIZE / length);
     }
 
     /** Wie sehr die Maske einem ganzen Teil gleicht. */
@@ -142,7 +152,14 @@ public final class PieceSegmenter {
             for (Point p : contour.toArray()) {
                 outline.add(new Point(p.x - box.x, p.y - box.y));
             }
-            return new Piece(image.submat(box).clone(), clean.submat(box).clone(), outline, area);
+            Piece piece = new Piece(image.submat(box).clone(), clean.submat(box).clone(), outline,
+                    area);
+            if (known == null) {
+                double zoom = (double) photo.cols() / image.cols();
+                piece.place = new Rect((int) (box.x * zoom), (int) (box.y * zoom),
+                        (int) (box.width * zoom), (int) (box.height * zoom));
+            }
+            return piece;
         }
     }
 
