@@ -216,16 +216,32 @@ public class EngineTest {
 
     @Test
     public void findsSmallPiecesOnAWideTable() {
+        // Rund 80 Pixel große Teile auf einem großen Tisch.
+        findsAllNine(TestPictures.table(150, 90, 25), 630, 7);
+    }
+
+    @Test
+    public void findsPiecesFromHalfAMeterAwayOnWood() {
+        findsAllNine(TestPictures.wood(3), 1300, 7);
+    }
+
+    private static void findsAllNine(Mat table, int size, int expected) {
         Mat many = puzzle.photographMany(MANY, TestPictures.table(150, 90, 25), 4);
-        // Dieselben neun Teile, aber jedes nur noch rund 80 Pixel groß auf einem großen Tisch.
-        Mat far = new Mat();
-        Imgproc.resize(many, far, new Size(630, 630), 0, 0, Imgproc.INTER_AREA);
         Mat photo = new Mat();
-        Imgproc.resize(TestPictures.table(150, 90, 25), photo, new Size(3600, 2700));
-        far.copyTo(photo.submat(new Rect(1500, 1000, 630, 630)));
+        Imgproc.resize(table, photo, new Size(3600, 2700));
+        // Nur die Teile kommen auf den Tisch, samt schmalem Schatten.
+        Mat far = new Mat();
+        Imgproc.resize(many, far, new Size(size, size), 0, 0, Imgproc.INTER_AREA);
+        Mat empty = new Mat();
+        Core.inRange(far, new Scalar(105, 60, 5), new Scalar(185, 125, 60), empty);
+        Mat piece = new Mat();
+        Core.bitwise_not(empty, piece);
+        Imgproc.medianBlur(piece, piece, 5);
+        far.copyTo(photo.submat(new Rect(1500, 1000, size, size)), piece);
         PhotoPieces pieces = PhotoPieces.find(photo);
-        assertTrue("nur " + pieces.size(), pieces.size() >= 7 && pieces.size() <= 9);
-        int index = pieces.at(1500 + 0.3 * (700 + 350), 1000 + 0.3 * (700 + 350));
+        assertTrue("nur " + pieces.size(), pieces.size() >= expected && pieces.size() <= 9);
+        double middle = size / 2.0;
+        int index = pieces.at(1500 + middle, 1000 + middle);
         assertTrue("Teil 4 fehlt", index >= 0);
         assertEquals(0, rank(new PieceLocator(reference).locate(pieces.cut(photo, index), null,
                 3), MANY[4][0], MANY[4][1], 185));

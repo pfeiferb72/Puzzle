@@ -3,6 +3,7 @@ package io.github.pfeiferb72.puzzle.engine;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfInt;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
@@ -31,14 +32,22 @@ public final class PhotoPieces {
     private static final int WORK_SIZE = 900;
     /** Abstand, um den sich berührende Teile zum Trennen schrumpfen, als Anteil des Bilds. */
     private static final double[] SHRINK = {0.004, 0.009, 0.015, 0.022};
-    /** Für Fotos vom ganzen Tisch. */
-    private static final int WORK_SIZE_SMALL = 2600;
-    private static final double[] EDGES = {14, 20, 28, 40};
-    private static final double MIN_TABLE = 0.6;
-    private static final double MIN_AREA_SMALL = 0.0002;
-    private static final int MIN_SMALL_PIECES = 3;
-    /** Ab dieser Güte ist ein einzelner Umriss sicher ein Teil. */
-    private static final double SURE_QUALITY = 0.45;
+    /** Nahe Fotos sind unschärfer, ihre Kanten treten erst verkleinert hervor. */
+    private static final int[] EDGE_SIZES = {800, 1300, 2600};
+    private static final double[] EDGES = {8, 14, 20};
+    /** Kleinstes Teil in Pixeln der Arbeitsgröße. */
+    private static final double MIN_PIXELS = 1000;
+    /** Ab dieser Güte sieht ein Umriss nach Farbe sicher nach einem Teil aus. */
+    private static final double SURE_QUALITY = 0.34;
+    /** Ab diesem Anteil am Foto ist ein Teil auch verkleinert gut zu erkennen. */
+    private static final double LARGE_SHARE = 0.008;
+    private static final double EDGE_BONUS = 1.5;
+    /** Farbabstand zum Tisch, den Maserung nicht erreicht. */
+    private static final double DIFFERENT = 34;
+    /** So viel eines Teils hat mindestens eine andere Farbe als der Tisch. */
+    private static final double MIN_COLORED = 0.08;
+    /** Anteil an der konvexen Hülle; Schatten und Bruchstücke sind schmal und krumm. */
+    private static final double MIN_SOLIDITY = 0.55;
     private static final double MIN_AREA = 0.002;
     private static final double MAX_AREA = 0.3;
     private static final double MIN_QUALITY = 0.24;
@@ -72,18 +81,59 @@ public final class PhotoPieces {
 
     /** Findet die Teile, die ganz im Foto liegen; von oben nach unten sortiert. */
     public static PhotoPieces find(Mat photo) {
-        PhotoPieces near = findLarge(photo);
-        if (near.size() > 1 || near.size() == 1 && near.quality(0) >= SURE_QUALITY) {
-            return near;
+        // Farben trennen auch Teile, die sich berühren. Kanten finden dafür jedes einzeln liegende
+        // Teil ganz, auch wenn es stellenweise wie der Tisch aussieht.
+        PhotoPieces colored = findByColor(photo);
+        PhotoPieces best = colored;
+        double most = best.size();
+        for (int size : EDGE_SIZES) {
+            if (best != colored && size > 1300 && best.share() > LARGE_SHARE) {
+                break; // Große Teile werden mit mehr Pixeln nicht deutlicher.
+            }
+            PhotoPieces next = findByEdges(photo, size);
+            double score = EDGE_BONUS * next.size();
+            // Klein im Bild gehen einzelne Teile verloren, und Gruppen sehen wie Teile aus.
+            boolean finer = next.size() >= 5 && score > 0.7 * most
+                    && next.share() < 0.95 * best.share();
+            if ((score > most || finer) && !next.isInside(colored)) {
+                if (best != colored) {
+                    best.release();
+                }
+                best = next;
+                most = score;
+            } else {
+                next.release();
+            }
         }
-        // Vielleicht ein Foto vom ganzen Tisch, auf dem die Teile klein sind.
-        PhotoPieces far = findSmall(photo);
-        boolean many = far.size() >= MIN_SMALL_PIECES;
-        (many ? near : far).release();
-        return many ? far : near;
+        if (best != colored) {
+            colored.release();
+        }
+        return best;
     }
 
-    private static PhotoPieces findLarge(Mat photo) {
+    /** Aus der Nähe hat ein Teil auch innen Kanten; dann sind dies nur Stücke davon. */
+    private boolean isInside(PhotoPieces whole) {
+        if (whole.size() == 0 || share() > 0.4 * whole.share()
+                // Viele kleine Teile auf einer großen Fläche: Dann ist sie der Tisch.
+                || size() >= 5 && size() * share() < 0.08 * whole.size() * whole.share()
+                || whole.found.stream().anyMatch(f -> f.quality < SURE_QUALITY)) {
+            return false;
+        }
+        int inside = 0;
+        for (Found f : found) {
+            Point center = center(f);
+            int at = whole.at(center.x * zoom, center.y * zoom);
+            inside += at >= 0 ? 1 : 0;
+        }
+        return inside > 0.7 * size();
+    }
+
+    /** Mittlere Größe der Teile als Anteil des Fotos. */
+    private double share() {
+        return found.stream().mapToDouble(f -> f.area).average().orElse(0) / small.total();
+    }
+
+    private static PhotoPieces findByColor(Mat photo) {
         Mat small = Images.limitSize(photo, WORK_SIZE);
         try (Scope scope = new Scope()) {
             Mat smooth = scope.mat();
@@ -99,19 +149,21 @@ public final class PhotoPieces {
                             small.size()), SHRINK, MIN_AREA, MAX_AREA))
                     .flatMap(List::stream)
                     .collect(Collectors.toCollection(ArrayList::new));
-            return choose(photo, small, all, MIN_AREA, MAX_AREA);
+            return choose(photo, small, all, MIN_AREA, MAX_AREA, false);
         }
     }
 
     /**
-     * Kleine Teile auf einem großen Tisch. Dessen Farbe wechselt über das Foto, aber er ist glatt,
-     * während jedes Teil ringsum eine deutliche Kante hat.
+     * Teile, die einzeln auf dem Tisch liegen. Dessen Farbe wechselt über das Foto, aber er ist
+     * glatt, während jedes Teil ringsum eine deutliche Kante hat.
      */
-    private static PhotoPieces findSmall(Mat photo) {
-        Mat small = Images.limitSize(photo, WORK_SIZE_SMALL);
+    private static PhotoPieces findByEdges(Mat photo, int workSize) {
+        Mat small = Images.limitSize(photo, workSize);
+        double minArea = MIN_PIXELS / small.total();
         try (Scope scope = new Scope()) {
             Mat edges = scope.mat();
             Imgproc.medianBlur(small, edges, 3);
+            Mat different = scope.add(unlikeTable(edges));
             Imgproc.morphologyEx(edges, edges, Imgproc.MORPH_GRADIENT,
                     scope.add(PieceSegmenter.disc(1)));
             List<Mat> channels = new ArrayList<>();
@@ -120,20 +172,63 @@ public final class PhotoPieces {
             Mat strongest = scope.mat();
             Core.max(channels.get(0), channels.get(1), strongest);
             Core.max(strongest, channels.get(2), strongest);
-            // Je feiner die Kanten, desto dichter die Umrisse; nur zerfallen darf der Tisch nicht.
-            Mat table = smooth(strongest, EDGES[EDGES.length - 1]);
-            double whole = Core.countNonZero(table);
-            for (int i = 0; i < EDGES.length - 1; i++) {
-                Mat finer = smooth(strongest, EDGES[i]);
-                if (Core.countNonZero(finer) >= MIN_TABLE * whole) {
-                    table.release();
-                    table = finer;
-                    break;
+            // Wo sich ein Teil kaum abhebt, hat sein Umriss Lücken; dann hilft die Farbe innen.
+            strongest.setTo(new Scalar(255), different);
+            // Je feiner die Kanten, desto dichter die Umrisse. Zu fein, und Maserung verbindet sie.
+            List<Found> best = new ArrayList<>();
+            int most = 0;
+            for (double threshold : EDGES) {
+                List<Found> next = islands(smooth(strongest, threshold), different, minArea);
+                int count = ofOneSize(next, small.size(), minArea, MAX_AREA, true).size();
+                List<Found> worse = count > most ? best : next;
+                if (worse == best) {
+                    best = next;
+                    most = count;
                 }
-                finer.release();
+                if (!worse.isEmpty()) {
+                    worse.get(0).background.release();
+                }
             }
-            return choose(photo, small, islands(table), MIN_AREA_SMALL, 2 * MIN_AREA);
+            return choose(photo, small, best, minArea, MAX_AREA, true);
         }
+    }
+
+    /**
+     * 255, wo die Farbe nicht zum Tisch daneben passt. Heller oder dunkler darf er sein, denn
+     * Lampen und Schatten verändern vor allem die Helligkeit.
+     */
+    private static Mat unlikeTable(Mat image) {
+        byte[] pixels = new byte[(int) (3 * image.total())];
+        byte[] around = new byte[pixels.length];
+        try (Scope scope = new Scope()) {
+            Mat table = scope.mat();
+            double scale = 200.0 / Math.max(image.cols(), image.rows());
+            Imgproc.resize(image, table, new Size(), scale, scale, Imgproc.INTER_AREA);
+            Imgproc.medianBlur(table, table, 51);
+            Imgproc.resize(table, table, image.size(), 0, 0, Imgproc.INTER_LINEAR);
+            image.get(0, 0, pixels);
+            table.get(0, 0, around);
+        }
+        byte[] result = new byte[pixels.length / 3];
+        for (int i = 0; i < result.length; i++) {
+            double dot = 0;
+            double norm = 1;
+            for (int c = 0; c < 3; c++) {
+                double t = around[3 * i + c] & 0xff;
+                dot += (pixels[3 * i + c] & 0xff) * t;
+                norm += t * t;
+            }
+            double shade = Math.max(0.3, Math.min(1.5, dot / norm));
+            double sum = 0;
+            for (int c = 0; c < 3; c++) {
+                double d = (pixels[3 * i + c] & 0xff) - shade * (around[3 * i + c] & 0xff);
+                sum += d * d;
+            }
+            result[i] = (byte) (sum > DIFFERENT * DIFFERENT ? 255 : 0);
+        }
+        Mat mat = new Mat(image.size(), CvType.CV_8U);
+        mat.put(0, 0, result);
+        return mat;
     }
 
     /** 255 auf großen Flächen ohne Kanten, also auf dem Tisch. */
@@ -151,7 +246,11 @@ public final class PhotoPieces {
             int[] values = new int[5];
             for (int l = 1; l < count; l++) {
                 stats.get(l, 0, values);
-                table[l] = values[4] > 2 * MIN_AREA * edges.total();
+                boolean border = values[0] == 0 || values[1] == 0
+                        || values[0] + values[2] == edges.cols()
+                        || values[1] + values[3] == edges.rows();
+                // Im Inneren eines Teils ist es auch glatt, aber ringsum abgeschlossen.
+                table[l] = values[4] > (border ? 0.004 : 0.1) * edges.total();
             }
             int[] label = new int[(int) edges.total()];
             labels.get(0, 0, label);
@@ -168,7 +267,7 @@ public final class PhotoPieces {
     }
 
     /** Einzeln liegende Flächen; zusammengesetzte Gruppen fallen später durch ihre Größe weg. */
-    private static List<Found> islands(Mat background) {
+    private static List<Found> islands(Mat background, Mat different, double minArea) {
         List<Found> result = new ArrayList<>();
         try (Scope scope = new Scope()) {
             Mat things = scope.mat();
@@ -188,15 +287,23 @@ public final class PhotoPieces {
             byte[] here = new byte[w * h];
             things.get(0, 0, here);
             int[] values = new int[5];
+            Mat mask = scope.mat();
             for (int l = 1; l < count; l++) {
                 stats.get(l, 0, values);
                 int[] b = {values[0], values[1], values[0] + values[2] - 1,
                         values[1] + values[3] - 1};
-                if (values[4] < 0.5 * MIN_AREA_SMALL * w * h || values[4] > 2 * MIN_AREA * w * h
+                if (values[4] < 0.5 * minArea * w * h || values[4] > MAX_AREA * w * h
                         || b[0] < 2 || b[1] < 2 || b[2] > w - 3 || b[3] > h - 3) {
                     continue;
                 }
-                Found f = piece(label, here, l, b, w, background, 0.8, 0.15);
+                Core.compare(labels, new Scalar(l), mask, Core.CMP_EQ);
+                Rect box = new Rect(values[0], values[1], values[2], values[3]);
+                Mat colored = scope.mat();
+                Core.bitwise_and(mask.submat(box), different.submat(box), colored);
+                if (Core.countNonZero(colored) < MIN_COLORED * values[4]) {
+                    continue; // Astlöcher und Maserung sind nur dunkler als der Tisch.
+                }
+                Found f = piece(label, here, l, b, w, background, 0.8, 0.1);
                 if (f != null) {
                     result.add(f);
                 }
@@ -209,14 +316,14 @@ public final class PhotoPieces {
     }
 
     private static PhotoPieces choose(Mat photo, Mat small, List<Found> all, double minArea,
-            double maxArea) {
-        List<Found> kept = ofOneSize(all, small.size(), minArea, maxArea);
+            double maxArea, boolean islands) {
+        List<Found> kept = ofOneSize(all, small.size(), minArea, maxArea, islands);
         // Zwischen den Teilen bleiben Flecken Untergrund, die selbst wie Teile aussehen.
         Mat table = mainBackground(kept);
         if (table != null) {
             List<Found> solid = all.stream().filter(f -> !isTable(f, table))
                     .collect(Collectors.toCollection(ArrayList::new));
-            kept = withNoses(ofOneSize(solid, small.size(), minArea, maxArea), solid,
+            kept = withNoses(ofOneSize(solid, small.size(), minArea, maxArea, islands), solid,
                     small.size());
         }
         kept.sort((a, b) -> Double.compare(center(a).y, center(b).y));
@@ -474,7 +581,7 @@ public final class PhotoPieces {
                     best = contour;
                 }
             }
-            if (best == null || Math.min(b[2] - b[0], b[3] - b[1])
+            if (best == null || size < MIN_SOLIDITY * hullArea(best) || Math.min(b[2] - b[0], b[3] - b[1])
                     < 0.45 * Math.max(b[2] - b[0], b[3] - b[1])) {
                 return null;
             }
@@ -493,6 +600,21 @@ public final class PhotoPieces {
             }
             return new Found(outline, size, quality, background);
         }
+    }
+
+    private static double hullArea(MatOfPoint contour) {
+        MatOfInt indices = new MatOfInt();
+        Imgproc.convexHull(contour, indices);
+        Point[] points = contour.toArray();
+        List<Point> hull = new ArrayList<>();
+        for (int i : indices.toArray()) {
+            hull.add(points[i]);
+        }
+        MatOfPoint polygon = new MatOfPoint(hull.toArray(new Point[0]));
+        double area = Imgproc.contourArea(polygon);
+        indices.release();
+        polygon.release();
+        return area;
     }
 
     /** Je Stelle der beste Umriss. */
@@ -591,9 +713,10 @@ public final class PhotoPieces {
      * Größe, bei der zusammen am meisten Fläche nach Puzzleteilen aussieht.
      */
     private static List<Found> ofOneSize(List<Found> all, Size size, double minArea,
-            double maxArea) {
-        List<Found> best = new ArrayList<>();
-        double bestScore = 0;
+            double maxArea, boolean islands) {
+        List<List<Found>> choices = new ArrayList<>();
+        List<Double> scores = new ArrayList<>();
+        double most = 0;
         for (double area = minArea * size.area(); area < maxArea * size.area(); area *= 1.25) {
             List<Found> alike = new ArrayList<>();
             for (Found f : all) {
@@ -602,14 +725,22 @@ public final class PhotoPieces {
                 }
             }
             alike = withoutOverlap(alike, size);
-            double score = 0;
-            for (Found f : alike) {
-                // Kleine Teile liegen einzeln neben Gruppen, die sonst durch ihre Fläche gewinnen.
-                score += f.quality * f.quality * (minArea < MIN_AREA ? 1 : f.area);
-            }
-            if (score > bestScore) {
-                bestScore = score;
-                best = alike;
+            double score = islands ? alike.size()
+                    : alike.stream().mapToDouble(f -> f.quality * f.quality * f.area).sum();
+            choices.add(alike);
+            scores.add(score);
+            most = Math.max(most, score);
+        }
+        // Neben einzelnen Teilen liegen oft Paare und Gruppen; die Teile sind die kleineren.
+        double enough = islands ? 0.6 * most : most;
+        List<Found> best = new ArrayList<>();
+        double bestScore = 0;
+        for (int i = 0; i < choices.size() && most > 0; i++) {
+            if (scores.get(i) >= enough && scores.get(i) > bestScore) {
+                best = choices.get(i);
+                bestScore = scores.get(i);
+            } else if (bestScore > 0) {
+                break;
             }
         }
         return best;
