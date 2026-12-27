@@ -12,6 +12,8 @@ import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
+import org.opencv.core.Size;
+import org.opencv.imgproc.Imgproc;
 
 import java.util.Arrays;
 import java.util.List;
@@ -209,6 +211,24 @@ public class EngineTest {
                     rank(locator.locate(pieces.cutAt(photo, x, y), null, 3),
                             MANY[i][0], MANY[i][1], 25 + 40 * i));
         }
+        pieces.release();
+    }
+
+    @Test
+    public void findsSmallPiecesOnAWideTable() {
+        Mat many = puzzle.photographMany(MANY, TestPictures.table(150, 90, 25), 4);
+        // Dieselben neun Teile, aber jedes nur noch rund 80 Pixel groß auf einem großen Tisch.
+        Mat far = new Mat();
+        Imgproc.resize(many, far, new Size(630, 630), 0, 0, Imgproc.INTER_AREA);
+        Mat photo = new Mat();
+        Imgproc.resize(TestPictures.table(150, 90, 25), photo, new Size(3600, 2700));
+        far.copyTo(photo.submat(new Rect(1500, 1000, 630, 630)));
+        PhotoPieces pieces = PhotoPieces.find(photo);
+        assertTrue("nur " + pieces.size(), pieces.size() >= 7 && pieces.size() <= 9);
+        int index = pieces.at(1500 + 0.3 * (700 + 350), 1000 + 0.3 * (700 + 350));
+        assertTrue("Teil 4 fehlt", index >= 0);
+        assertEquals(0, rank(new PieceLocator(reference).locate(pieces.cut(photo, index), null,
+                3), MANY[4][0], MANY[4][1], 185));
         pieces.release();
     }
 

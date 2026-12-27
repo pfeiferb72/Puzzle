@@ -125,6 +125,14 @@ public class AppTest {
             checkLayout(app);
             screenshot("4-im-eigenen-puzzle");
 
+            // Auch im Foto vom Stand lässt sich ein Teil auswählen.
+            app.onActivity(a -> a.findViewById(R.id.choose).performClick());
+            PuzzleModel.State choice = await(app, s -> s.choosing && s.busy == 0, 60);
+            assertEquals(aligned.progressPhoto, choice.piecesPhoto);
+            checkLayout(app);
+            app.onActivity(a -> a.findViewById(R.id.choose).performClick());
+            await(app, s -> !s.choosing && s.busy == 0, 20);
+
             app.recreate();
             PuzzleModel.State again = await(app, s -> s.busy == 0, 20);
             assertEquals(aligned.suggestions, again.suggestions);
@@ -164,8 +172,8 @@ public class AppTest {
             screenshot("8-gewaehltes-teil");
 
             app.onActivity(a -> {
-                TextView other = a.findViewById(R.id.take_progress);
-                assertEquals(a.getString(R.string.choose_other), other.getText().toString());
+                TextView other = a.findViewById(R.id.choose);
+                assertEquals(a.getString(R.string.choose_piece), other.getText().toString());
                 other.performClick();
             });
             await(app, s -> s.choosing && s.busy == 0, 20);

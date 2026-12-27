@@ -98,12 +98,28 @@
                 android:text="@string/tab_progress" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
-        <io.github.pfeiferb72.puzzle.PuzzleView
-            android:id="@+id/puzzle"
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:contentDescription="@string/puzzle_image" />
+            android:layout_weight="1">
+
+            <io.github.pfeiferb72.puzzle.PuzzleView
+                android:id="@+id/puzzle"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/puzzle_image" />
+
+            <Button
+                android:id="@+id/choose"
+                style="@style/Widget.Material3.Button.ElevatedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="8dp"
+                android:minHeight="52dp"
+                android:text="@string/choose_piece"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/busy_bar"

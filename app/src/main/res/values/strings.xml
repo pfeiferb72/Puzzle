@@ -7,19 +7,20 @@
     <string name="pick_picture">Bild auswählen</string>
     <string name="photograph_box">Karton fotografieren</string>
 
-    <string name="photograph_piece">Teil fotografieren</string>
+    <string name="photograph_piece">Teile fotografieren</string>
     <string name="photograph_progress">Stand fotografieren</string>
     <string name="update_progress">Stand erneuern</string>
-    <string name="hint_start">Leg ein Teil auf einen einfarbigen Untergrund und fotografiere es von oben. Du kannst auch mehrere auf einmal fotografieren.</string>
+    <string name="hint_start">Fotografiere ein oder mehrere Teile von oben, am besten auf einfarbigem Untergrund. Bei mehreren tippst du danach eines an.</string>
     <string name="hint_progress">%1$d %% gelegt. Die App sucht in den Lücken und vergleicht Nasen und Löcher.</string>
 
-    <string name="hint_choose">Tippe auf das Teil, dessen Platz du suchst.</string>
-    <string name="choose_other">Anderes Teil wählen</string>
+    <string name="hint_choose">Tippe auf das Teil, dessen Platz du suchst. Mit zwei Fingern vergrößerst du das Foto.</string>
+    <string name="choose_piece">Teil im Foto wählen</string>
 
     <string name="tab_picture">Vorlage</string>
     <string name="tab_progress">Mein Puzzle</string>
 
     <string name="busy_loading">Vorlage wird vorbereitet …</string>
+    <string name="busy_pieces">Teile werden gesucht …</string>
     <string name="busy_piece">Platz wird gesucht …</string>
     <string name="busy_progress">Stand wird ausgewertet …</string>
 
@@ -48,9 +49,7 @@
     <string name="puzzle_image">Bild des Puzzles mit markiertem Platz</string>
 
     <string name="menu_piece_gallery">Teil aus Galerie</string>
-    <string name="menu_piece_choose">Anderes Teil im Foto wählen</string>
     <string name="menu_piece_crop">Teil von Hand zuschneiden</string>
-    <string name="menu_progress_camera">Stand fotografieren</string>
     <string name="menu_progress_gallery">Stand aus Galerie</string>
     <string name="menu_progress_remove">Stand entfernen</string>
     <string name="menu_count">Teilezahl ändern</string>

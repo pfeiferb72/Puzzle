@@ -67,6 +67,7 @@ public final class MainActivity extends AppCompatActivity {
     private PuzzleView puzzle;
     private Button takePiece;
     private Button takeProgress;
+    private Button choose;
     private Menu menu;
 
     private ActivityResultLauncher<CropActivity.Request> crop;
@@ -96,7 +97,7 @@ public final class MainActivity extends AppCompatActivity {
     private final OnBackPressedCallback backToResult = new OnBackPressedCallback(false) {
         @Override
         public void handleOnBackPressed() {
-            model.setChoosing(false);
+            model.stopChoosing();
         }
     };
 
@@ -165,6 +166,7 @@ public final class MainActivity extends AppCompatActivity {
         puzzle = findViewById(R.id.puzzle);
         takePiece = findViewById(R.id.take_piece);
         takeProgress = findViewById(R.id.take_progress);
+        choose = findViewById(R.id.choose);
 
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
         toolbar.inflateMenu(R.menu.main);
@@ -177,13 +179,12 @@ public final class MainActivity extends AppCompatActivity {
             lastPiece = null;
             takePhoto(cameraPiece, PIECE);
         });
-        takeProgress.setOnClickListener(v -> {
-            if (leftButton() == R.string.choose_other) {
-                model.setChoosing(true);
-            } else if (leftButton() == R.string.back) {
-                model.setChoosing(false);
+        takeProgress.setOnClickListener(v -> takePhoto(cameraProgress, PROGRESS));
+        choose.setOnClickListener(v -> {
+            if (state.choosing) {
+                model.stopChoosing();
             } else {
-                takePhoto(cameraProgress, PROGRESS);
+                model.startChoosing();
             }
         });
         puzzle.setOnPick((x, y) -> {
@@ -213,10 +214,6 @@ public final class MainActivity extends AppCompatActivity {
             pick(galleryPiece);
         } else if (id == R.id.menu_piece_crop) {
             cropPiece();
-        } else if (id == R.id.menu_piece_choose) {
-            model.setChoosing(true);
-        } else if (id == R.id.menu_progress_camera) {
-            takePhoto(cameraProgress, PROGRESS);
         } else if (id == R.id.menu_progress_gallery) {
             pick(galleryProgress);
         } else if (id == R.id.menu_progress_remove) {
@@ -304,10 +301,13 @@ public final class MainActivity extends AppCompatActivity {
         busyBar.setVisibility(busy ? View.VISIBLE : View.INVISIBLE);
         takePiece.setEnabled(!busy);
         takeProgress.setEnabled(!busy);
-        takeProgress.setText(leftButton());
-        menu.findItem(R.id.menu_piece_choose)
-                .setVisible(hasPuzzle && next.piecesPhoto != null && !next.choosing);
-        backToResult.setEnabled(next.choosing && !next.suggestions.isEmpty());
+        takeProgress.setText(next.progressPhoto == null ? R.string.photograph_progress
+                : R.string.update_progress);
+        choose.setVisibility(next.piecesPhoto != null || next.progressPhoto != null
+                ? View.VISIBLE : View.GONE);
+        choose.setEnabled(!busy);
+        choose.setText(next.choosing ? R.string.back : R.string.choose_piece);
+        backToResult.setEnabled(next.choosing);
 
         // Nach dem Drehen des Handys kommt derselbe Stand erneut; dann gilt die alte Auswahl.
         if (next.suggestions != model.seen) {
@@ -332,6 +332,9 @@ public final class MainActivity extends AppCompatActivity {
         renderPicture();
         renderResult();
         if (next.choosing) {
+            if (!chose) {
+                puzzle.post(puzzle::showAll);
+            }
             return;
         }
         if (fresh || chose) {
@@ -341,19 +344,6 @@ public final class MainActivity extends AppCompatActivity {
                 puzzle.post(puzzle::focusSelected);
             }
         }
-    }
-
-    /** Der linke Knopf bietet an, was gerade am ehesten als Nächstes kommt. */
-    @StringRes
-    private int leftButton() {
-        if (state.choosing && !state.suggestions.isEmpty()) {
-            return R.string.back;
-        }
-        if (!state.choosing && state.choices.size() > 1) {
-            return R.string.choose_other;
-        }
-        return state.progressPhoto == null ? R.string.photograph_progress
-                : R.string.update_progress;
     }
 
     private void renderPicture() {

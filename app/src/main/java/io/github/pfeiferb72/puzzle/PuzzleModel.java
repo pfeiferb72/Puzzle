@@ -48,8 +48,8 @@ public final class PuzzleModel extends AndroidViewModel {
     private static final String TAG = "Puzzle";
     /** So viele Schaltflächen hat die Oberfläche. */
     private static final int MAX_SUGGESTIONS = 3;
-    /** Groß genug, dass auch eines von zwanzig Teilen noch scharf ist. */
-    private static final int PIECE_SIZE = 2600;
+    /** Groß genug, dass Teile auch auf einem Foto vom ganzen Tisch noch scharf sind. */
+    private static final int PIECE_SIZE = 3600;
     private static final int PROGRESS_SIZE = 2600;
     static final int PICTURE_SIZE = 3600;
 
@@ -204,25 +204,19 @@ public final class PuzzleModel extends AndroidViewModel {
             Bitmap photo = load(uri, PIECE_SIZE);
             Mat bgr = ImageFiles.toBgr(photo);
             try {
+                findAll(photo, bgr);
                 long start = SystemClock.elapsedRealtime();
-                pieces = PhotoPieces.find(bgr);
-                Log.i(TAG, "Messwert: Teile finden " + (SystemClock.elapsedRealtime() - start)
-                        + " ms, " + pieces.size() + " Teile");
-                state.piecesPhoto = photo;
-                start = SystemClock.elapsedRealtime();
                 piece = pieces.single(bgr);
                 Log.i(TAG, "Messwert: Freistellen " + (SystemClock.elapsedRealtime() - start)
                         + " ms");
             } finally {
                 bgr.release();
             }
-            if (piece == null && pieces.size() > 1) {
-                state.choices = outlines(pieces);
-                state.choosing = true;
-                return;
-            }
             if (piece == null) {
-                messages.postValue(new Message(R.string.error_no_piece, true));
+                state.choosing = true;
+                if (pieces.size() == 0) {
+                    messages.postValue(new Message(R.string.error_no_piece, true));
+                }
                 return;
             }
             locate();
@@ -254,10 +248,36 @@ public final class PuzzleModel extends AndroidViewModel {
         });
     }
 
-    /** Zeigt das letzte Foto wieder, um ein anderes Teil auszuwählen, oder das Ergebnis. */
-    void setChoosing(boolean choosing) {
+    private void findAll(Bitmap photo, Mat bgr) {
+        long start = SystemClock.elapsedRealtime();
+        pieces = PhotoPieces.find(bgr);
+        Log.i(TAG, "Messwert: Teile finden " + (SystemClock.elapsedRealtime() - start) + " ms, "
+                + pieces.size() + " Teile");
+        state.piecesPhoto = photo;
+        state.choices = outlines(pieces);
+    }
+
+    /**
+     * Zeigt das letzte Foto, um ein Teil darin auszuwählen. Ohne Teilefoto ist es das Foto vom
+     * Stand, denn darauf liegen meist auch lose Teile.
+     */
+    void startChoosing() {
+        submit(R.string.busy_pieces, R.string.error_search, () -> {
+            if (state.piecesPhoto == null && state.progressPhoto != null) {
+                Mat bgr = ImageFiles.toBgr(state.progressPhoto);
+                try {
+                    findAll(state.progressPhoto, bgr);
+                } finally {
+                    bgr.release();
+                }
+            }
+            state.choosing = state.piecesPhoto != null;
+        });
+    }
+
+    void stopChoosing() {
         worker.execute(() -> {
-            state.choosing = choosing && state.piecesPhoto != null;
+            state.choosing = false;
             publish(0);
         });
     }
@@ -286,6 +306,8 @@ public final class PuzzleModel extends AndroidViewModel {
                 messages.postValue(new Message(R.string.error_no_progress, false));
                 return;
             }
+            // Ausgewählt wird immer im neuesten Foto.
+            dropPiecesPhoto();
             ImageFiles.saveJpeg(photo, store.progress());
             if (piece != null) {
                 locate();
@@ -296,6 +318,9 @@ public final class PuzzleModel extends AndroidViewModel {
     void removeProgress() {
         submit(R.string.busy_progress, R.string.error_load, () -> {
             store.removeProgress();
+            if (state.piecesPhoto == state.progressPhoto) {
+                dropPiecesPhoto();
+            }
             dropProgress();
             if (piece != null) {
                 locate();
