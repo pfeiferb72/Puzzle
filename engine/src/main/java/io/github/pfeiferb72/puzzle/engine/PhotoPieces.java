@@ -48,6 +48,10 @@ public final class PhotoPieces {
     private static final double MIN_COLORED = 0.08;
     /** Anteil an der konvexen Hülle; Schatten und Bruchstücke sind schmal und krumm. */
     private static final double MIN_SOLIDITY = 0.55;
+    /** So sicher muss ein Teil sein, das nur das Netz gesehen hat. */
+    private static final double SURELY_MISSED = 0.5;
+    /** So klein ist ein ganzes Teil gegenüber den anderen höchstens. */
+    private static final double SMALLEST = 0.72;
     private static final double MIN_AREA = 0.002;
     private static final double MAX_AREA = 0.3;
     private static final double MIN_QUALITY = 0.24;
@@ -70,6 +74,8 @@ public final class PhotoPieces {
         final double area;
         final double quality;
         final Mat background;
+        /** Der genaue Umriss oder {@code null}, wo das Netz keinen findet. */
+        OutlineNet.Outline exact;
 
         Found(List<Point> outline, double area, double quality, Mat background) {
             this.outline = outline;
@@ -108,7 +114,114 @@ public final class PhotoPieces {
         if (best != colored) {
             colored.release();
         }
+        best.trace(photo);
+        best.addMissed(photo);
         return best;
+    }
+
+    /**
+     * Zeichnet alle Umrisse genau nach. Farben und Kanten sagen gut, wo ungefähr ein Teil liegt,
+     * aber ihr Umriss folgt manchmal dem Motiv oder der Maserung.
+     */
+    private void trace(Mat photo) {
+        for (Found f : found) {
+            Rect box = box(f);
+            Point center = new Point((box.x + box.width / 2.0) * zoom,
+                    (box.y + box.height / 2.0) * zoom);
+            OutlineNet.Outline outline = OutlineNet.find(photo, center, Math.sqrt(f.area) * zoom);
+            f.exact = fits(outline, f) ? outline : null;
+        }
+        // Von einem Teil waren manchmal zwei Bruchstücke bekannt.
+        for (int i = found.size() - 1; i >= 0; i--) {
+            Found f = found.get(i);
+            List<Point> outline = outline(i);
+            double certainty = f.exact == null ? 0 : f.exact.certainty;
+            if (found.stream().anyMatch(g -> g != f && g.exact != null
+                    && g.exact.certainty >= certainty && g.exact.contains(outline))) {
+                remove(i);
+            }
+        }
+    }
+
+    /**
+     * Sucht das ganze Foto nach weiteren Teilen ab. Wie groß sie sind, ist von den gefundenen
+     * bekannt; zusammengesetzte Gruppen sind größer und zählen nicht.
+     */
+    private void addMissed(Mat photo) {
+        double[] areas = found.stream().filter(f -> f.exact != null)
+                .mapToDouble(f -> f.exact.area).sorted().toArray();
+        if (areas.length == 0) {
+            return;
+        }
+        double typical = areas[areas.length / 2];
+        if (areas.length > 2) {
+            completeHalves(photo, typical);
+        }
+        int before = found.size();
+        for (Point center : OutlineNet.search(photo, Math.sqrt(typical))) {
+            if (at(center.x, center.y, 0) >= 0) {
+                continue;
+            }
+            OutlineNet.Outline outline = OutlineNet.findTypical(photo, center,
+                    Math.sqrt(typical));
+            if (outline == null || outline.certainty < SURELY_MISSED
+                    || outline.area * SIZE_RATIO < typical || outline.area > SIZE_RATIO * typical
+                    || found.stream().anyMatch(f -> f.exact != null
+                            && (f.exact.touches(outline) || outline.touches(f.exact)))) {
+                continue;
+            }
+            List<Point> points = new ArrayList<>();
+            for (Point p : outline.points) {
+                points.add(new Point(p.x / zoom, p.y / zoom));
+            }
+            Found f = new Found(points, outline.area / (zoom * zoom), outline.certainty,
+                    new Mat());
+            f.exact = outline;
+            found.add(f);
+        }
+        if (found.size() > before) {
+            found.sort((a, b) -> Double.compare(center(a).y, center(b).y));
+        }
+    }
+
+    /**
+     * Manchmal ist nur die auffälligere Hälfte eines Teils umrandet. Wo das Netz auch mit der
+     * üblichen Größe kein Teil sieht, war es die Maserung.
+     */
+    private void completeHalves(Mat photo, double typical) {
+        for (int i = found.size() - 1; i >= 0; i--) {
+            Found f = found.get(i);
+            if (f.exact != null && f.exact.area > SMALLEST * typical) {
+                continue;
+            }
+            Point center = center(f);
+            OutlineNet.Outline whole = OutlineNet.findTypical(photo,
+                    new Point(center.x * zoom, center.y * zoom), Math.sqrt(typical));
+            if (fits(whole, f) && whole.area > SMALLEST * typical) {
+                f.exact = whole;
+            } else if (f.exact == null) {
+                remove(i);
+            }
+        }
+    }
+
+    private void remove(int i) {
+        Mat background = found.remove(i).background;
+        if (found.stream().noneMatch(f -> f.background == background)) {
+            background.release();
+        }
+    }
+
+    /** Der genaue Umriss gehört zu demselben Teil wie der ungefähre. */
+    private boolean fits(OutlineNet.Outline outline, Found f) {
+        if (outline == null || outline.certainty < OutlineNet.MIN_CERTAINTY) {
+            return false;
+        }
+        List<Point> rough = new ArrayList<>();
+        for (Point p : f.outline) {
+            rough.add(new Point(p.x * zoom, p.y * zoom));
+        }
+        return outline.fits(rough);
     }
 
     /** Aus der Nähe hat ein Teil auch innen Kanten; dann sind dies nur Stücke davon. */
@@ -373,6 +486,9 @@ public final class PhotoPieces {
 
     /** Umriss in Pixeln des Fotos. */
     public List<Point> outline(int index) {
+        if (found.get(index).exact != null) {
+            return found.get(index).exact.points;
+        }
         List<Point> result = new ArrayList<>();
         for (Point p : found.get(index).outline) {
             result.add(new Point(p.x * zoom, p.y * zoom));
@@ -382,15 +498,19 @@ public final class PhotoPieces {
 
     /** Das Teil an dieser Stelle des Fotos, auch knapp daneben; sonst −1. */
     public int at(double x, double y) {
-        Point tapped = new Point(x / zoom, y / zoom);
+        return at(x, y, 0.35);
+    }
+
+    private int at(double x, double y, double margin) {
+        Point tapped = new Point(x, y);
         int best = -1;
         double nearest = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < found.size(); i++) {
             Found f = found.get(i);
-            MatOfPoint2f outline = new MatOfPoint2f(f.outline.toArray(new Point[0]));
+            MatOfPoint2f outline = new MatOfPoint2f(outline(i).toArray(new Point[0]));
             double inside = Imgproc.pointPolygonTest(outline, tapped, true);
             outline.release();
-            if (inside > nearest && inside > -0.35 * Math.sqrt(f.area)) {
+            if (inside > nearest && inside > -margin * zoom * Math.sqrt(f.area)) {
                 nearest = inside;
                 best = i;
             }
@@ -404,6 +524,12 @@ public final class PhotoPieces {
      * @param photo dasselbe Foto wie in {@link #find}
      */
     public Piece cut(Mat photo, int index) {
+        if (found.get(index).exact != null) {
+            Piece piece = PieceSegmenter.cut(photo, found.get(index).exact);
+            if (piece != null) {
+                return piece;
+            }
+        }
         Found f = found.get(index);
         Piece here;
         try (Scope scope = new Scope()) {
@@ -432,6 +558,13 @@ public final class PhotoPieces {
     public Piece cutAt(Mat photo, double x, double y) {
         double side = found.isEmpty() ? 0.25 * Math.min(photo.cols(), photo.rows())
                 : zoom * Math.sqrt(found.stream().mapToDouble(f -> f.area).average().orElse(0));
+        OutlineNet.Outline outline = OutlineNet.find(photo, new Point(x, y), side);
+        if (outline != null && outline.certainty >= OutlineNet.MIN_CERTAINTY) {
+            Piece piece = PieceSegmenter.cut(photo, outline);
+            if (piece != null) {
+                return piece;
+            }
+        }
         return cutAround(photo, x, y, 1.15 * side);
     }
 

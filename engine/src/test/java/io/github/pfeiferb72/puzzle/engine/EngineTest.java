@@ -10,6 +10,7 @@ import org.junit.Test;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Point;
 import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
@@ -211,6 +212,27 @@ public class EngineTest {
                     rank(locator.locate(pieces.cutAt(photo, x, y), null, 3),
                             MANY[i][0], MANY[i][1], 25 + 40 * i));
         }
+        pieces.release();
+    }
+
+    /** Der nachgezeichnete Umriss darf nirgends dem Motiv statt der Kante folgen. */
+    @Test
+    public void tracesTheExactOutline() {
+        Mat photo = puzzle.photographMany(MANY, TestPictures.table(150, 90, 25), 4);
+        // Vor diesem Tisch ist die wahre Kante auch ohne Netz gut zu erkennen.
+        Mat table = new Mat();
+        Core.inRange(photo, new Scalar(105, 60, 5), new Scalar(185, 125, 60), table);
+        PhotoPieces pieces = PhotoPieces.find(photo);
+        int index = pieces.at(1100, 1100);
+        assertTrue(index >= 0);
+        List<Point> outline = pieces.outline(index);
+        int near = 0;
+        for (Point p : outline) {
+            Rect around = new Rect((int) p.x - 12, (int) p.y - 12, 25, 25);
+            int free = Core.countNonZero(table.submat(around));
+            near += free > 0.1 * around.area() && free < 0.9 * around.area() ? 1 : 0;
+        }
+        assertTrue(near + " von " + outline.size(), near > 0.9 * outline.size());
         pieces.release();
     }
 

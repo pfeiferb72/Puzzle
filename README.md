@@ -36,6 +36,8 @@ Ein erster Versuch mit **echten** Fotos (500 Teile, 6 Teile auf einem Holztisch 
 
 Schwerer ist ein Foto mit vielen losen Teilen eines 2000er-Puzzles (Collage, Vorlage vom Karton fotografiert). Von 16 Teilen, jeweils samt Nachbarn ausgeschnitten, landen sieben mit klarem Motiv dem Augenschein nach am richtigen Platz. Bei Teilen, die fast nur Himmel zeigen, ist der Platz meist falsch, einmal sogar mit hoher Sicherheit.
 
+Den **Umriss** zeichnet ein kleines neuronales Netz nach. Gemessen an 220 künstlichen Teilen auf Fotos echter Holztische stimmt der angezeigte Umriss bei 95 % (überall auf 6 % der Teilseite genau), vorher bei 10 %. Auf einem echten Foto des ganzen Tischs umrandet die App jetzt alle 14 einzeln liegenden Teile. Bei Teilen, die sich berühren oder harte Schatten werfen, bleibt der Umriss ungenauer.
+
 ## Aufbau
 
 | Ordner | Inhalt |
@@ -43,6 +45,7 @@ Schwerer ist ein Foto mit vielen losen Teilen eines 2000er-Puzzles (Collage, Vor
 | `engine` | Bilderkennung in reinem Java mit OpenCV, ohne Android |
 | `engine/src/shared` | Simulierte Puzzles für die Tests |
 | `app` | Oberfläche |
+| `training` | Damit ist das Netz für den Umriss trainiert |
 
 So sucht die App:
 
@@ -50,6 +53,7 @@ So sucht die App:
 - Danach schneidet er Schatten ab, die neben dunklen Teilen gern mit ausgeschnitten werden. Weil Schatten auf Holz und braune Muster gleich aussehen, schneidet er verschieden streng und nimmt den Umriss mit den geradesten Seiten.
 - `PieceIsolator` hilft, wenn mehrere Teile im Foto liegen: Es probiert jede häufige Farbe als Untergrund, trennt sich berührende Teile und behält das mittlere.
 - `PhotoPieces` sucht alle Teile in einem Foto, damit man in der App eines antippen kann. Übersehene Teile lassen sich trotzdem antippen, dann schneidet es rund um diese Stelle aus. Es sucht auf zwei Wegen: nach Farbe, das trennt auch sich berührende Teile, und nach Flächen, die ringsum eine Kante haben oder anders gefärbt sind als der Tisch daneben. So bleiben Teile ganz, die stellenweise wie Holz aussehen.
+- `OutlineNet` zeichnet danach jeden Umriss mit einem kleinen neuronalen Netz nach. Farben und Kanten allein folgen oft dem Motiv oder der Maserung; das Netz hat gelernt, dass jede Seite eine Nase, ein Loch oder am Rand eine gerade Kante hat. Trainiert ist es nur mit künstlichen Teilen (Ordner `training`). Sind einige Teile bekannt, sucht es das Foto auch nach übersehenen ab. Wo es unsicher ist, gilt der Umriss aus Farben und Kanten.
 - `PieceShape` liest aus dem Umriss die Achsen des Teils und seine geraden Seiten. Ein Teil wird nur so eingebaut, dass seine Kanten parallel zum Bildrand liegen; es gibt also genau vier Drehungen.
 - `PieceLocator` kennt aus Teilezahl und Bildgröße die Größe eines Teils. Es probiert grob jede Lage in diesen vier Drehungen und 3 Größen rund um die, bei der das Viereck des Teils eine Zelle füllt. Eine gerade Seite muss am passenden Rand liegen, eine Seite mit Nase oder Loch nicht am Rand (`BorderRule`). Die besten Treffer rechnet es in höherer Auflösung nach (`Refiner`). Verglichen werden Struktur, Kontrast und mittlere Farbe.
 - `Slope` gleicht Licht von der Seite aus, das einfarbige Teile an einem Ende heller macht.

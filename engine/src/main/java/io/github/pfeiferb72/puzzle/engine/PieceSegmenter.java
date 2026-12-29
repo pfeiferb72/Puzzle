@@ -25,11 +25,17 @@ import java.util.List;
 public final class PieceSegmenter {
 
     private static final int WORK_SIZE = 480;
-    private static final int OUTPUT_SIZE = 1400;
+    static final int OUTPUT_SIZE = 1400;
     private static final int BACKGROUND_COLORS = 4;
     private static final double MIN_SHADOW_CONTRAST = 25;
     /** Weiter von der Farbe des Untergrunds entfernt ist es ein Muster des Teils. */
     private static final double MAX_SHADOW_ERROR = 22;
+
+    /** Ab dieser Seitenlänge zeigt das Foto die Kante deutlich feiner als das Netz. */
+    private static final double SHARPER = 300;
+
+    /** Weiter darf die Kante beim Schärfen nicht wandern, als Anteil der Seitenlänge. */
+    private static final double MAX_SHARPENING = 0.07;
 
     /** Ab dieser Güte lohnt die Suche zwischen Nachbarteilen nicht. */
     private static final double CLEARLY_A_PIECE = 0.55;
@@ -43,6 +49,82 @@ public final class PieceSegmenter {
      * @return das Teil oder {@code null}, wenn keines erkennbar ist
      */
     public static Piece segment(Mat photo) {
+        Piece rough = byColor(photo);
+        if (rough == null) {
+            return null;
+        }
+        double zoom = (double) rough.place.width / rough.bgr.cols();
+        OutlineNet.Outline outline = OutlineNet.find(photo,
+                new Point(rough.place.x + rough.place.width / 2.0,
+                        rough.place.y + rough.place.height / 2.0), zoom * Math.sqrt(rough.area));
+        if (outline == null || outline.certainty < OutlineNet.MIN_CERTAINTY) {
+            return rough;
+        }
+        List<Point> known = new ArrayList<>();
+        for (Point p : rough.outline) {
+            known.add(new Point(rough.place.x + p.x * zoom, rough.place.y + p.y * zoom));
+        }
+        Piece exact = outline.fits(known) ? cut(photo, outline) : null;
+        return exact == null ? rough : better(exact, outline, rough);
+    }
+
+    /** Behält das genau nachgezeichnete Teil, außer das andere sieht deutlich mehr danach aus. */
+    private static Piece better(Piece exact, OutlineNet.Outline outline, Piece other) {
+        double zoom = (double) other.place.width / other.bgr.cols();
+        double size = other.area * zoom * zoom / outline.area;
+        // Eine Lücke zum Nachbarn, die das Netz überbrückt, sieht wie eine gerade Seite aus. Als
+        // Randteil würde das Teil dann am falschen Ort gesucht.
+        boolean bridged = exact.shape.flatNormals.length > other.shape.flatNormals.length;
+        boolean keep = size < 0.75 || size > 1.25
+                || quality(other.mask) < (bridged ? 0.88 : 1.08) * quality(exact.mask);
+        (keep ? other : exact).release();
+        return keep ? exact : other;
+    }
+
+    /**
+     * Schneidet entlang des nachgezeichneten Umrisses aus. Das Netz rechnet mit wenigen Pixeln;
+     * die Farben links und rechts der Kante legen sie im Foto genauer fest.
+     */
+    static Piece cut(Mat photo, OutlineNet.Outline outline) {
+        Piece plain = OutlineNet.cut(photo, outline, OUTPUT_SIZE);
+        if (plain == null || outline.area < SHARPER * SHARPER) {
+            return plain;
+        }
+        Piece sharp;
+        try (Scope scope = new Scope()) {
+            Rect box = grow(plain.place, (int) (0.25 * Math.sqrt(outline.area)), photo.size());
+            Mat mask = scope.add(Mat.zeros(box.size(), CvType.CV_8U));
+            MatOfPoint polygon = scope.add(new MatOfPoint(outline.points.toArray(new Point[0])));
+            Imgproc.fillPoly(mask, Collections.singletonList(polygon), new Scalar(255),
+                    Imgproc.LINE_8, 0, new Point(-box.x, -box.y));
+            sharp = cutOut(scope.add(photo.submat(box)), mask);
+            if (sharp != null) {
+                sharp.place.x += box.x;
+                sharp.place.y += box.y;
+            }
+        }
+        if (sharp == null) {
+            return plain;
+        }
+        double zoom = (double) sharp.place.width / sharp.bgr.cols();
+        double growth = sharp.area * zoom * zoom / outline.area;
+        // Weicht es stark ab, ist die Farbe dem Motiv oder einem Nachbarn gefolgt.
+        List<Point> moved = new ArrayList<>();
+        for (Point p : sharp.outline) {
+            moved.add(new Point(sharp.place.x + p.x * zoom, sharp.place.y + p.y * zoom));
+        }
+        boolean better = growth > 0.85 && growth < 1
+                && outline.distance(moved) < MAX_SHARPENING * Math.sqrt(outline.area)
+                && straightness(sharp) > straightness(plain);
+        (better ? plain : sharp).release();
+        return better ? sharp : plain;
+    }
+
+    private static double straightness(Piece piece) {
+        return PieceShape.straightness(piece.outline, piece.area);
+    }
+
+    private static Piece byColor(Mat photo) {
         Piece alone = cutOut(photo, null);
         double first = alone == null ? 0 : quality(alone.mask);
         if (first >= CLEARLY_A_PIECE) {
@@ -53,6 +135,10 @@ public final class PieceSegmenter {
             return alone;
         }
         Piece among = segment(cleared);
+        if (among != null) {
+            among.place.x += cleared.x;
+            among.place.y += cleared.y;
+        }
         double part = alone == null || among == null ? 1
                 : areaIn(alone, photo) / areaIn(among, cleared.photo);
         cleared.release();
@@ -154,11 +240,9 @@ public final class PieceSegmenter {
             }
             Piece piece = new Piece(image.submat(box).clone(), clean.submat(box).clone(), outline,
                     area);
-            if (known == null) {
-                double zoom = (double) photo.cols() / image.cols();
-                piece.place = new Rect((int) (box.x * zoom), (int) (box.y * zoom),
-                        (int) (box.width * zoom), (int) (box.height * zoom));
-            }
+            double zoom = (double) photo.cols() / image.cols();
+            piece.place = new Rect((int) (box.x * zoom), (int) (box.y * zoom),
+                    (int) (box.width * zoom), (int) (box.height * zoom));
             return piece;
         }
     }

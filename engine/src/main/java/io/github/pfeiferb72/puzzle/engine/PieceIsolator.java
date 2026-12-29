@@ -40,10 +40,15 @@ final class PieceIsolator {
     static final class Isolated {
         final Mat photo;
         final Mat mask;
+        /** Wo die linke obere Ecke im ganzen Foto liegt. */
+        final int x;
+        final int y;
 
-        Isolated(Mat photo, Mat mask) {
+        Isolated(Mat photo, Mat mask, int x, int y) {
             this.photo = photo;
             this.mask = mask;
+            this.x = x;
+            this.y = y;
         }
 
         void release() {
@@ -115,7 +120,7 @@ final class PieceIsolator {
             Mat framedMask = new Mat();
             Core.copyMakeBorder(mask, framedMask, frame, frame, frame, frame,
                     Core.BORDER_CONSTANT, new Scalar(0));
-            return new Isolated(framed, framedMask);
+            return new Isolated(framed, framedMask, large.x - frame, large.y - frame);
         }
     }
 
